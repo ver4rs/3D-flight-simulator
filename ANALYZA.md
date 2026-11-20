@@ -1,0 +1,193 @@
+# Tilt Pilot – analýza kódu
+
+Zdroj: Aditya Invents (https://www.adityainvents.in/project/73).
+Analyzované súbory: `tilt_pilot.html` (hra) a `tilt_pilot_controller.ino.rtf` (firmvér ESP32).
+
+> **Upozornenie:** oba súbory sú uložené cez TextEdit, takže to nie sú priamo spustiteľné zdrojáky.
+> `tilt_pilot.html` je dokument z „Cocoa HTML Writer“, v ktorom je kód hry HTML-escapovaný
+> v odstavcoch `<p class="p1">`. Firmvér je RTF dokument. Podrobnosti sú v časti 6.
+
+---
+
+## 1. Formát dát z ESP32
+
+Sériová linka **115200 baud**, textové riadky ukončené `\n` (`Serial.println` / `printf`):
+
+| Riadok | Kedy | Význam |
+|---|---|---|
+| `T,<roll>,<pitch>` | každých 10 ms (**100 Hz**) | uhly v **stupňoch**, formát `%.2f`, napr. `T,-12.34,5.67` |
+| `BTN` | stlačenie tlačidla BOOT (GPIO 0) | iba hrana stlačenia, debounce 40 ms |
+| `READY` | po nájdení a kalibrácii senzora | hra si pri ďalších dátach znova nastaví nulu |
+| `ERR,<správa>` | senzor nenájdený alebo odpojený | opakuje sa raz za sekundu, kým sa senzor nenájde |
+
+Ako firmvér počíta uhly:
+- MPU6050 na adrese 0x68 alebo 0x69, I²C 400 kHz, SDA 21, SCL 22.
+- Gyroskop ±500 °/s (65,5 LSB/°/s), akcelerometer ±2 g, DLPF ~44 Hz, interne 200 Hz.
+- Pri štarte sa ~0,8 s (400 vzoriek) meria odchýlka (bias) gyroskopu. Doska musí byť v pokoji.
+- Uhly z akcelerometra:
+  - `roll = atan2(ay, az)` → rozsah ±180°
+  - `pitch = atan2(-ax, √(ay²+az²))` → rozsah ±90°
+- Komplementárny filter: `uhol = 0,98·(uhol + gyro·dt) + 0,02·akcel_uhol`.
+  - roll sa integruje z gyro X, pitch z gyro Y.
+- Ak čítanie zlyhá viac ako 20-krát po sebe, senzor sa považuje za stratený a firmvér prejde do režimu opakovaných pokusov.
+- Teplota a os Z gyroskopu (yaw) sa nepoužívajú.
+
+## 2. Príjem a spracovanie v hre
+
+**Príjem dát:** Web Serial API (`navigator.serial`).
+- `connect()` otvorí port na 115200 a nastaví `DTR` a `RTS` na `false`, aby sa ESP32 nereštartovalo ani neprešlo do bootloadera.
+- `readLoop()` dekóduje bajty na text a delí ho na riadky.
+- `onLine()` spracuje každý riadok: `T,` zapíše `sensor.roll/pitch` a čas prijatia, `BTN` zavolá `onAction(true)`, `READY` nastaví potrebu re-centra, `ERR` zobrazí toast.
+- Senzor sa považuje za „živý“ (`sensorLive()`), ak je port pripojený a posledný paket prišiel pred menej ako 400 ms. Inak hra prepne na klávesnicu.
+
+**Mapovanie na ovládanie lietadla** (`sensorInput()` → `input.roll/pitch` v rozsahu −1…1):
+1. Odčíta sa nula z re-centra (`zeroRoll`, `zeroPitch`).
+2. `cfg.swap` (predvolene **true**) prehodí osi roll a pitch.
+   - Autor má MPU6050 na breadboarde otočený o 90°.
+   - Os, ktorú firmvér posiela ako „pitch“, teda v hre zatáča.
+3. `cfg.invRoll` a `cfg.invPitch` otočia smer osi.
+4. **Mŕtva zóna 1,5°:** menšie hodnoty sú 0 a väčšie sa posunú o 1,5° bližšie k nule.
+5. Hodnota sa vydelí `cfg.range` (predvolene **35°** = plná výchylka, nastaviteľné 15–60°) a oreže na ±1.
+
+**Fyzika letu** (`updateFlight()`):
+- **Roll → náklon a zatáčanie**
+  - Náklon sa blíži k `input.roll · MAX_BANK` (1,1 rad, ~63°), vyhladenie `dt·5,5`.
+  - Zatáčanie je úmerné náklonu: `yaw -= bank/MAX_BANK · TURN_RATE(1,9) · cfg.speed · dt`.
+- **Pitch → stúpanie a klesanie**
+  - Uhol sa blíži k `input.pitch · MAX_PITCH(0,62 rad) · cfg.climb`, vyhladenie `dt·4,5·cfg.climb`.
+  - `cfg.climb` je predvolene 1,5 (nastaviteľné 100–180 %).
+- **Výška:** minimum 3,2, maximum 300.
+- **Rýchlosť:** `(48 + zachytené_kruhy·0,45) · cfg.speed`.
+  - `cfg.speed` je predvolene 1,2 (nastaviteľné 80–180 %).
+  - Hra sa postupne zrýchľuje. Rýchlosť sa nedá ovládať náklonom.
+- **Vyhladzovanie:** na strane ESP32 je komplementárny filter, v hre vyhladenie náklonu a pitchu a kamera s `lerp`.
+
+**Klávesnicový fallback, ktorý v kóde už je** (`updateInput()`):
+- ←/→ alebo A/D a ↑/↓ alebo W/S nastavujú cieľ −1/0/1.
+- Hodnota sa k cieľu vyhladzuje: `kb += (cieľ − kb) · dt·7`.
+- Výsledok ide priamo do `input` a obchádza mŕtvu zónu, `range`, `swap` aj invert.
+
+**Nastavenia:**
+- Ukladajú sa do `localStorage` pod kľúčom `tiltpilot.cfg2`.
+- Panel *Settings* ich zobrazuje vrátane „padu“ s bodkou, ktorý ukazuje aktuálny vstup.
+
+## 3. Tlačidlo BOOT (riadok `BTN`) a ekvivalenty
+
+- **Funkcia `onAction(fromBoard)`:**
+  - **V menu alebo na obrazovke Game over** spustí hru (`startGame`). Ak prišiel príkaz z dosky, nezapína celú obrazovku, lebo prehliadač to bez gesta používateľa nepovolí.
+  - **Počas letu:**
+    - z dosky (`fromBoard = true`) urobí **re-center**, teda aktuálna poloha sa stane „rovným letom“,
+    - z klávesnice (Enter/Space) nerobí nič.
+- **Automatický re-center:**
+  - po pripojení pri prvom pakete,
+  - po správe `READY`,
+  - pri štarte hry, ak je senzor živý.
+- **Ďalšie klávesy:**
+  - **C** – re-center,
+  - **P** – pauza,
+  - **M** – zvuk,
+  - **F** – celá obrazovka.
+  - Tlačidlá v UI: Connect, Full screen, Audio, Settings.
+
+## 4. Herné pravidlá
+
+| Prvok | Pravidlo |
+|---|---|
+| **TIME** | štart **60 s**, ubúda reálnym časom, **+5 s za každý kruh**; pod 10 s sa zvýrazní; pri 0 je koniec („TIME UP“) |
+| **RINGS** | trasa má **30 kruhov** (`TOTAL`) náhodne rozložených po uliciach mesta, občas so zákrutou na križovatke, výška 18–95; naraz sú viditeľné 3 kruhy, pri aktuálnom je svetelný lúč a mimo obrazovky ukazuje šípka. Kruh je zachytený, ak je lietadlo bližšie ako 10 jednotiek od jeho stredu (`RING_R − 1`); ak ho lietadlo minie o viac ako 40 jednotiek, zobrazí sa „MISSED“ a hra prejde na ďalší kruh |
+| **SCORE** | kruh = **50 × combo**; let tesne pri budove (bližšie ako 10 jednotiek) = **20 × combo bodov/s** a zobrazí sa „PROXIMITY“; po dokončení všetkých kruhov sa pripočíta **+10 bodov za každú zostávajúcu sekundu** |
+| **COMBO** (vo videu „BONUS“) | násobič x1–x5. Rastie o 1, ak ďalší kruh príde do 9 s od predošlého. Pri minutí kruhu alebo náraze klesne na x1 |
+| **LIVES** | **3 životy**; náraz do budovy (bližšie ako 2,3 jednotky od kvádra budovy) = −1 život, výbuch, otrasy kamery a obnovenie letu 150 jednotiek pred ďalším kruhom s **2,2 s nesmrteľnosťou** (lietadlo bliká); na štarte je 1,5 s nesmrteľnosť. Zem nie je smrteľná: lietadlo sa od nej odrazí pri výške 3,2 |
+| **Koniec hry** | (a) čas = 0 → „FLIGHT OVER – TIME UP“, (b) 0 životov → „OUT OF LIVES – **CRASHED OUT**“, (c) prejdených všetkých 30 kruhov → „PERFECT RUN“ (ak sa zachytili všetky) alebo „FLIGHT OVER“ – COURSE COMPLETE |
+| **BEST** | najlepšie skóre v `localStorage` (`tiltpilot.best`) |
+
+V menu a na obrazovke Game over lietadlo samo letí rovno po ulici ako pozadie.
+
+## 5. Štruktúra kódu (`tilt_pilot.html`)
+
+Jeden HTML súbor: CSS v `<style>` (premenné `--panel`, `--gold`, `--hot`…), HTML s HUD a overlaymi,
+three.js **r128** z `https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js`
+a jeden IIFE skript v `'use strict'` rozdelený na sekcie:
+
+1. **CONTROLLER**
+   - Konfigurácia `cfg`.
+   - Web Serial: `connect`, `readLoop`, `disconnect`, `onLine`.
+   - Spracovanie vstupu: `recentre`, `sensorInput`, `sensorLive`, `deadzone`, `clamp`.
+   - Klávesnica: listenery `keydown` a `keyup`.
+2. **WORLD**
+   - Nekonečné procedurálne mesto: bloky 104 jednotiek (`CELL`), cesta 36 jednotiek, vykresľuje sa 8 blokov okolo lietadla.
+   - `rnd()` je deterministický hash. `getBlock()` s cache drží rovnaké budovy pre vykresľovanie aj kolízie.
+   - Obloha a vzdialené hory.
+   - Zem: cesty a prerušované čiary kreslí shader.
+   - Budovy: jeden `InstancedMesh`, okná kreslí shader.
+   - Parky, stromy, veže.
+   - `buildCity()` prestavuje mesto pri prechode do iného bloku.
+3. **PLANE, RINGS, EFFECTS**
+   - Model lietadla poskladaný z primitív (vrtuľa `prop`).
+   - 3 meshe kruhov, lúč `beam`, výbuch `boom`.
+   - `buildCourse()` vytvára trasu.
+4. **GAME STATE AND RULES**
+   - Stav `state`: `'menu'`, `'playing'` alebo `'over'`; ďalej `paused`.
+   - Priebeh hry: `startGame`, `endGame`, `onAction`, `placeRings`, `nextRing`, `crash`.
+   - Simulácia: `updateInput`, `updateFlight`, `updateRules`, `updateCamera`.
+5. **HUD, SOUND, LOOP**
+   - HUD: `updateHud` (s cache textov, šípka na kruh), `toast`, `pop`, `flash`.
+   - Syntetický zvuk cez WebAudio: motor, `blip`, `noise`, bez zvukových súborov.
+   - `resize`.
+   - Herná slučka **`frame()`** (`requestAnimationFrame`, `dt` max 50 ms):
+     `updateInput` → (ak nie je pauza) `updateFlight` → `updateRules` (iba keď sa hrá) → `buildCity` → `updateCamera` → efekty → zvuk motora → `updateHud` → `render`.
+   - Nakoniec napojenie tlačidiel a nastavení.
+
+Externé zdroje: iba three.js z cdnjs. Fonty sú systémové, bez obrázkov a zvukových súborov.
+Ak sa three.js nenačíta, zobrazí sa `#fatal`.
+
+## 6. Problémy a nezrovnalosti
+
+1. **`tilt_pilot.html` nie je spustiteľný.**
+   - Ide o TextEdit/Cocoa HTML export: kód je escapovaný (`&lt;script&gt;`) v `<p>` tagoch, odsadenie je v `<span class="Apple-converted-space">` (NBSP).
+   - Prehliadač zobrazí zdrojový kód ako text.
+   - Treba ho dekódovať do čistého HTML (Fáza 2).
+2. **Firmvér je `tilt_pilot_controller.ino.rtf`.** Arduino IDE ho neotvorí, treba z neho vytiahnuť čistý text do `.ino`.
+3. **Závislosť od CDN.** Prvé spustenie potrebuje internet. Verzia r128 je stará, ale pevne určená a na cdnjs stále dostupná.
+4. **Web Serial** funguje iba v Chrome/Edge na desktope a iba v zabezpečenom kontexte (`https` alebo `localhost`). Cez `file://` nepôjde ani výber portu.
+5. **Space/Enter počas letu z klávesnice nerobí nič.** Tlačidlo BOOT pri tom robí re-center. Klávesnica preto nie je úplný ekvivalent BOOT, re-center je na klávese C.
+6. **Klávesnicový fallback obchádza spracovanie senzora** (mŕtva zóna, range, swap, invert). Správa sa teda inak než MPU6050 a pad v Settings ukazuje iný druh vstupu.
+7. **`cfg.swap = true` je predvolené** kvôli orientácii senzora u autora. Pri inom uchytení MPU6050 by lietadlo zatáčalo pri predklone. Dá sa to vypnúť v Settings.
+8. **Zhoda s videom:** v HUD je **COMBO**, nie „BONUS“. Ostatné sedí (SCORE, TIME, RINGS, LIVES, „CRASHED OUT“, celá obrazovka).
+9. **Kolízie** sa kontrolujú iba s budovami v bloku, v ktorom je lietadlo. Pri prelete cez roh susedného bloku sa náraz môže nezaznamenať, čo je však skôr zhovievavé než chybné.
+10. Chyby v konzole sa overia až po dekódovaní (Fáza 2). Statickou kontrolou som žiadne syntaktické chyby nenašiel.
+
+## 7. Čo by sa dalo riadiť z adminu alebo načítať z backend API
+
+**Herné parametre** (dnes konštanty v kóde):
+- `TOTAL` – 30 kruhov,
+- štartovací čas 60 s a bonus +5 s za kruh,
+- počet životov 3,
+- okno pre combo 9 s a maximum x5,
+- body za kruh (50), za blízkosť budov (20/s) a za zvyšný čas (10/s),
+- nesmrteľnosť (1,5 s a 2,2 s),
+- základná rýchlosť (48) a jej nárast (0,45 za kruh),
+- `MAX_BANK`, `MAX_PITCH`, `TURN_RATE`.
+
+**Obtiažnosť ako predvoľby** (napr. Easy / Normal / Hard) = sady parametrov vyššie a predvolené `cfg.speed`, `cfg.climb`, `cfg.range`.
+
+**Trasa:**
+- seed náhodného generátora (rovnaká trasa pre všetkých, napr. „denná výzva“),
+- alebo pevne definované trasy z API,
+- vzhľad mesta (farby `PALETTE`, hmla, hustota budov).
+
+**Texty a lokalizácia:**
+- nadpisy overlayov („TILT PILOT“, „TIME UP“, „CRASHED OUT“…), nápoveda, toasty,
+- napr. slovenčina a angličtina.
+
+**Ukladanie skóre:**
+- namiesto `localStorage` posielať výsledok (skóre, kruhy, čas, prezývka) na API,
+- rebríček (leaderboard),
+- ochrana proti podvádzaniu na serveri (rozumné limity skóre a času).
+
+**Ovládanie:**
+- predvolené rozloženie kláves,
+- citlivosť klávesnice (rýchlosť nábehu a návratu náklonu),
+- mŕtva zóna.
+
+**Zapínanie funkcií:** zvuk, Web Serial ovládač, indikátor blízkosti budov, šípka na kruh.
