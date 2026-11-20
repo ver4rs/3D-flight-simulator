@@ -191,3 +191,78 @@ Ak sa three.js nenačíta, zobrazí sa `#fatal`.
 - mŕtva zóna.
 
 **Zapínanie funkcií:** zvuk, Web Serial ovládač, indikátor blízkosti budov, šípka na kruh.
+
+---
+
+## Úpravy
+
+### Súbory
+
+| Súbor | Stav |
+|---|---|
+| `tilt_pilot.html`, `tilt_pilot_controller.ino.rtf` | pôvodné súbory, **nezmenené** (TextEdit exporty) |
+| `tilt_pilot_original.html` | čistý kód pôvodnej hry vytiahnutý z exportu, bez iných zmien |
+| `tilt_pilot_controller.ino` | čistý kód firmvéru vytiahnutý z RTF (dá sa otvoriť v Arduino IDE) |
+| `tilt_pilot_keyboard.html` | **upravená hra na ovládanie klávesnicou** |
+
+### Čo sa zmenilo v `tilt_pilot_keyboard.html`
+
+1. **Virtuálny MPU6050 (`virtualBoard`)**
+   - Šípky a WASD nakláňajú pomyselnú dosku v stupňoch.
+   - Každý snímok sa jej uhly pošlú do pôvodnej funkcie `onLine()` ako riadok `T,<roll>,<pitch>` (2 desatinné miesta, rovnaký formát ako `printf` vo firmvéri).
+   - Klávesnica tak ide **rovnakou cestou ako senzor**: re-center, `swap`, invert, mŕtva zóna 1,5° a `cfg.range`.
+   - Aby nastavenia „Swap“ a „Invert“ nemenili smer kláves, virtuálna doska ich vopred vyrovná.
+   - Plná výchylka je `cfg.range + 1,5°`, teda tesne za mŕtvou zónou.
+2. **Plynulý náklon**
+   - Pri držaní klávesu sa uhol rovnomerne zväčšuje a plnú výchylku dosiahne za **0,4 s** (`KB_TILT_TIME`).
+   - Po pustení sa vráti do stredu za **0,3 s** (`KB_LEVEL_TIME`).
+   - Fyzika lietadla k tomu pridáva vlastné vyhladenie.
+   - Pôvodný fallback (`kb`, ktorý obchádzal spracovanie senzora) je odstránený.
+3. **Medzerník/Enter = tlačidlo BOOT**
+   - V menu a na obrazovke Game over spustia hru.
+   - Počas letu urobia re-center rovnako ako BOOT; pri klávesnici to okamžite vyrovná virtuálnu dosku.
+4. **Rozlíšenie zdroja dát**
+   - `sensorLive()` teraz počíta iba skutočné sériové dáta (`sensor.serialT`). Virtuálne riadky sa označujú parametrom `onLine(line, true)`.
+   - Keď ESP32 posiela dáta, má prednosť pred klávesnicou a virtuálna doska nič neposiela.
+   - Web Serial ovládanie zostalo zachované.
+5. **UI**
+   - Panel nápovedy vpravo dole; skryje a zobrazí ho kláves **H**, počas letu je priehľadnejší.
+   - Štítok zdroja ukazuje `KEYBOARD · VIRTUAL MPU6050` alebo `ESP32 TILT`.
+   - Upravený text v menu a titulok stránky.
+
+### Ako spustiť
+
+```
+cd "/Applications/XAMPP/xamppfiles/htdocs/3D flight simulator"
+/usr/bin/python3 -m http.server 8000
+```
+
+Potom v Chrome/Edge otvor http://localhost:8000/tilt_pilot_keyboard.html.
+
+Poznámky:
+- `python3` v `/usr/local/bin` je stará verzia 3.6 a na tomto macOS padá, preto treba použiť `/usr/bin/python3`.
+- Alternatíva: zapnúť Apache v XAMPP a otvoriť http://localhost/3D%20flight%20simulator/tilt_pilot_keyboard.html.
+- Pri prvom spustení je potrebný internet, lebo three.js sa načítava z CDN.
+
+### Ovládanie
+
+| Akcia | Klávesy |
+|---|---|
+| Náklon doľava / doprava (zatáčanie) | ← → alebo A D |
+| Nos hore / dole (stúpanie / klesanie) | ↑ ↓ alebo W S |
+| Štart / reštart / re-center (BOOT) | Medzerník alebo Enter |
+| Re-center | C |
+| Pauza | P |
+| Zvuk zap. / vyp. | M |
+| Celá obrazovka | F |
+| Skryť / zobraziť nápovedu | H |
+
+Rýchlosť letu, silu stúpania a rozsah náklonu možno meniť v paneli **Settings**. Nastavenia sa ukladajú do `localStorage`.
+
+### Overenie
+
+- Hru som spustil v Chrome bez okna a simuloval stláčanie kláves.
+- Pri držaní → sa náklon lietadla plynule zväčšoval: 3°, 12°, 39°, maximum ~62°.
+- Po pustení sa plynule vrátil na 0°.
+- W zdvihne nos. Medzerník vycentruje. H skryje nápovedu.
+- V konzole nie sú chyby hry. Objavili sa iba upozornenia prehliadača, že zvuk a celá obrazovka potrebujú skutočné gesto používateľa; pri hraní sa neobjavia.
