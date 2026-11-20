@@ -414,6 +414,9 @@ const INSET = 4;           // pavement between kerb and building
 const LOT = CELL - ROAD - 2 * INSET;   // 60: buildable square in each block
 const VIEW = 8;            // blocks drawn in every direction
 const FOG_NEAR = 260, FOG_FAR = 780;
+/* Draw order, near to far: the depth test then skips the costly ground and sky shaders
+   on pixels a building already covers. Plane, rings and parks keep the default 0. */
+const ORDER = { buildings: 1, ground: 2, mountains: 3, sky: 4 };
 
 const renderer = new THREE.WebGLRenderer({ canvas: $('c'), antialias: cfg.smooth === true });   // fixed when the canvas is made: a change needs a reload
 /* most pixels drawn per frame for each render quality; bigger windows are upscaled (see resize()) */
@@ -489,7 +492,7 @@ const sky = new THREE.Mesh(
       }`
   })
 );
-sky.renderOrder = -2; sky.frustumCulled = false;
+sky.renderOrder = ORDER.sky; sky.frustumCulled = false;
 scene.add(sky);
 
 /* --- distant mountains (follow the plane, so they never get closer) --- */
@@ -518,10 +521,9 @@ const mountains = new THREE.Group();
     cone.scale.set(r, 520 + rnd(k, 7, 4) * 520, r);
     cone.position.set(Math.cos(a) * dist, -10, Math.sin(a) * dist);
     cone.rotation.y = rnd(k, 7, 5) * 6.28;
-    cone.frustumCulled = false;
+    cone.frustumCulled = false; cone.renderOrder = ORDER.mountains;   // on the cones: a Group's renderOrder would outrank every other object
     mountains.add(cone);
   }
-  mountains.renderOrder = -1;
   scene.add(mountains);
 }
 
@@ -558,7 +560,7 @@ const ground = new THREE.Mesh(
       }`
   })
 );
-ground.frustumCulled = false;
+ground.frustumCulled = false; ground.renderOrder = ORDER.ground;
 scene.add(ground);
 
 /* --- buildings: one instanced box, windows painted by the shader --- */
@@ -613,7 +615,7 @@ const buildings = new THREE.InstancedMesh(boxGeo, new THREE.ShaderMaterial({
       gl_FragColor = vec4(col, 1.0);
     }`
 }), MAX_B);
-buildings.frustumCulled = false;
+buildings.frustumCulled = false; buildings.renderOrder = ORDER.buildings;
 scene.add(buildings);
 
 /* --- parks, trees, spires --- */

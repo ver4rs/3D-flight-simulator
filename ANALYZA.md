@@ -294,6 +294,14 @@ Rýchlosť letu, silu stúpania a rozsah náklonu možno meniť v paneli **Setti
 - Prehliadač túto voľbu berie iba pri vytvorení 3D plátna, preto sa prejaví až po **obnovení stránky**. Hra na to upozorní hlásením.
 - Ukladá sa natrvalo spolu s ostatnými nastaveniami.
 
+### Poradie kreslenia
+
+- Vrstvy scény sa kreslia odpredu dozadu (konštanta `ORDER`): lietadlo, kruhy a parky → budovy → zem → hory → obloha.
+- Grafická karta potom pri pixeloch, ktoré už zakryla budova, vôbec nespustí shader zeme, hôr ani oblohy (test hĺbky, „early-z“).
+- Pôvodne sa obloha a hory kreslili ako prvé a zem s budovami v náhodnom poradí, takže sa veľa pixelov počítalo zbytočne.
+- Vzhľad je rovnaký.
+- Poradie je nastavené priamo na kužeľoch hôr, nie na ich skupine. V three.js má `renderOrder` skupiny (`Group`) prednosť pred `renderOrder` všetkých ostatných objektov.
+
 ### Overenie
 
 - Hru som spustil v Chrome bez okna a simuloval stláčanie kláves.
