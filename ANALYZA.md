@@ -287,6 +287,13 @@ Rýchlosť letu, silu stúpania a rozsah náklonu možno meniť v paneli **Setti
 - Voľba sa ukladá do `localStorage` (`tiltpilot.cfg2`), takže platí aj po reštarte prehliadača či počítača.
 - Uloženie je viazané na adresu stránky. `file://`, `http://localhost:8000` a webhosting majú každý vlastné nastavenia.
 
+### Vyhladzovanie hrán
+
+- **Settings → Smooth edges (antialiasing)**, predvolene **vypnuté**.
+- Zapína MSAA, ktoré zjemňuje schodíky na obrysoch (krídla, kruh, siluety budov) za cenu asi 10–30 % výkonu grafiky. Na okná a čiary na ceste nepôsobí, tie kreslí shader.
+- Prehliadač túto voľbu berie iba pri vytvorení 3D plátna, preto sa prejaví až po **obnovení stránky**. Hra na to upozorní hlásením.
+- Ukladá sa natrvalo spolu s ostatnými nastaveniami.
+
 ### Overenie
 
 - Hru som spustil v Chrome bez okna a simuloval stláčanie kláves.

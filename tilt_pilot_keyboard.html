@@ -181,6 +181,7 @@
       <option value="qhd">QHD 1440p</option>
       <option value="native">Native (sharpest)</option>
     </select></label>
+  <label><input type="checkbox" id="optSmooth"> Smooth edges (antialiasing, slower)</label>
   <button id="btnCenter">Re-centre (hold level, press C)</button>
   <p class="note">Tilt the board and watch the dot. It should go right when you tilt right and up when you raise the nose. If not, use the switches above.</p>
 </div>
@@ -250,7 +251,7 @@ if (!window.THREE) { $('fatal').hidden = false; return; }
 /* =====================================================================
    1. CONTROLLER  (Web Serial  <-  ESP32 "T,roll,pitch" lines)
    ===================================================================== */
-const cfg = { swap: true, invRoll: false, invPitch: false, range: 35, speed: 1.2, climb: 1.5, quality: 'fhd' };   // swap: MPU6050 sits 90 degrees rotated on the breadboard
+const cfg = { swap: true, invRoll: false, invPitch: false, range: 35, speed: 1.2, climb: 1.5, quality: 'fhd', smooth: false };   // swap: MPU6050 sits 90 degrees rotated on the breadboard
 try { Object.assign(cfg, JSON.parse(localStorage.getItem('tiltpilot.cfg2') || '{}')); } catch (e) {}
 const saveCfg = () => { try { localStorage.setItem('tiltpilot.cfg2', JSON.stringify(cfg)); } catch (e) {} };
 
@@ -414,7 +415,7 @@ const LOT = CELL - ROAD - 2 * INSET;   // 60: buildable square in each block
 const VIEW = 8;            // blocks drawn in every direction
 const FOG_NEAR = 260, FOG_FAR = 780;
 
-const renderer = new THREE.WebGLRenderer({ canvas: $('c'), antialias: true });
+const renderer = new THREE.WebGLRenderer({ canvas: $('c'), antialias: cfg.smooth === true });   // fixed when the canvas is made: a change needs a reload
 /* most pixels drawn per frame for each render quality; bigger windows are upscaled (see resize()) */
 const QUALITY = { hd: 1280 * 720, fhd: 1920 * 1080, qhd: 2560 * 1440, native: Infinity };
 const scene = new THREE.Scene();
@@ -1067,7 +1068,8 @@ $('btnSettings').onclick = () => {
   $('btnSettings').setAttribute('aria-expanded', String(!s.hidden));
 };
 const bind = (id, key) => { const el = $(id); el.checked = cfg[key]; el.onchange = () => { cfg[key] = el.checked; saveCfg(); }; };
-bind('optSwap', 'swap'); bind('optInvRoll', 'invRoll'); bind('optInvPitch', 'invPitch');
+bind('optSwap', 'swap'); bind('optInvRoll', 'invRoll'); bind('optInvPitch', 'invPitch'); bind('optSmooth', 'smooth');
+$('optSmooth').addEventListener('change', () => toast('Saved. Reload the page (Cmd+R / F5) to apply smooth edges.', 4000));
 const range = $('optRange');
 range.value = cfg.range; $('rangeVal').textContent = cfg.range + '°';
 range.oninput = () => { cfg.range = +range.value; $('rangeVal').textContent = cfg.range + '°'; saveCfg(); };
