@@ -1,0 +1,1061 @@
+<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.01//EN" "http://www.w3.org/TR/html4/strict.dtd">
+<html>
+<head>
+  <meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+  <meta http-equiv="Content-Style-Type" content="text/css">
+  <title></title>
+  <meta name="Generator" content="Cocoa HTML Writer">
+  <meta name="CocoaVersion" content="2299.77">
+  <style type="text/css">
+    p.p1 {margin: 0.0px 0.0px 0.0px 0.0px; font: 12.0px Helvetica}
+    p.p2 {margin: 0.0px 0.0px 0.0px 0.0px; font: 12.0px Helvetica; min-height: 14.0px}
+  </style>
+</head>
+<body>
+<p class="p1">&lt;!DOCTYPE html&gt;</p>
+<p class="p1">&lt;html lang="en"&gt;</p>
+<p class="p1">&lt;head&gt;</p>
+<p class="p1">&lt;meta charset="utf-8"&gt;</p>
+<p class="p1">&lt;meta name="viewport" content="width=device-width, initial-scale=1"&gt;</p>
+<p class="p1">&lt;title&gt;Tilt Pilot · ESP32 + MPU6050 flight game&lt;/title&gt;</p>
+<p class="p1">&lt;style&gt;</p>
+<p class="p1"><span class="Apple-converted-space">  </span>:root {</p>
+<p class="p1"><span class="Apple-converted-space">    </span>--panel: rgba(12, 15, 34, .74);</p>
+<p class="p1"><span class="Apple-converted-space">    </span>--line: rgba(255, 255, 255, .14);</p>
+<p class="p1"><span class="Apple-converted-space">    </span>--text: #f6f2ea;</p>
+<p class="p1"><span class="Apple-converted-space">    </span>--dim: #a3a9c4;</p>
+<p class="p1"><span class="Apple-converted-space">    </span>--gold: #ffc23d;</p>
+<p class="p1"><span class="Apple-converted-space">    </span>--hot: #ff4466;</p>
+<p class="p1"><span class="Apple-converted-space">    </span>--mint: #3ddc97;</p>
+<p class="p1"><span class="Apple-converted-space">    </span>--mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;</p>
+<p class="p1"><span class="Apple-converted-space">  </span>}</p>
+<p class="p1"><span class="Apple-converted-space">  </span>* { box-sizing: border-box; }</p>
+<p class="p1"><span class="Apple-converted-space">  </span>[hidden] { display: none !important; }</p>
+<p class="p1"><span class="Apple-converted-space">  </span>html, body {</p>
+<p class="p1"><span class="Apple-converted-space">    </span>margin: 0; height: 100%; overflow: hidden;</p>
+<p class="p1"><span class="Apple-converted-space">    </span>background: #23309c; color: var(--text);</p>
+<p class="p1"><span class="Apple-converted-space">    </span>font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;</p>
+<p class="p1"><span class="Apple-converted-space">    </span>-webkit-user-select: none; user-select: none;</p>
+<p class="p1"><span class="Apple-converted-space">  </span>}</p>
+<p class="p1"><span class="Apple-converted-space">  </span>canvas#c { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }</p>
+<p class="p2"><br></p>
+<p class="p1"><span class="Apple-converted-space">  </span>/* ---------- top stats ---------- */</p>
+<p class="p1"><span class="Apple-converted-space">  </span>#stats {</p>
+<p class="p1"><span class="Apple-converted-space">    </span>position: fixed; top: 16px; left: 50%; transform: translateX(-50%);</p>
+<p class="p1"><span class="Apple-converted-space">    </span>display: flex; background: var(--panel); border: 1px solid var(--line);</p>
+<p class="p1"><span class="Apple-converted-space">    </span>border-radius: 12px; backdrop-filter: blur(8px); overflow: hidden;</p>
+<p class="p1"><span class="Apple-converted-space">  </span>}</p>
+<p class="p1"><span class="Apple-converted-space">  </span>.stat { padding: 8px 20px 9px; text-align: center; border-left: 1px solid var(--line); min-width: 84px; }</p>
+<p class="p1"><span class="Apple-converted-space">  </span>.stat:first-child { border-left: 0; }</p>
+<p class="p1"><span class="Apple-converted-space">  </span>.stat small { display: block; font-size: 10px; letter-spacing: .14em; color: var(--dim); font-weight: 600; }</p>
+<p class="p1"><span class="Apple-converted-space">  </span>.stat b { font-family: var(--mono); font-size: 21px; font-variant-numeric: tabular-nums; line-height: 1.25; }</p>
+<p class="p1"><span class="Apple-converted-space">  </span>/* on narrower windows the stats slide left so the buttons on the right never cover them */</p>
+<p class="p1"><span class="Apple-converted-space">  </span>@media (max-width: 1420px) { #stats { left: 16px; transform: none; } }</p>
+<p class="p1"><span class="Apple-converted-space">  </span>#score { color: var(--gold); }</p>
+<p class="p1"><span class="Apple-converted-space">  </span>#lives { color: var(--hot); letter-spacing: 2px; }</p>
+<p class="p1"><span class="Apple-converted-space">  </span>#time.low { color: var(--hot); }</p>
+<p class="p2"><br></p>
+<p class="p1"><span class="Apple-converted-space">  </span>/* ---------- top-right buttons ---------- */</p>
+<p class="p1"><span class="Apple-converted-space">  </span>#tools { position: fixed; top: 16px; right: 16px; display: flex; gap: 8px; z-index: 10; transition: opacity .35s; }</p>
+<p class="p1"><span class="Apple-converted-space">  </span>/* while flying with the mouse untouched: no buttons, no cursor, just the game */</p>
+<p class="p1"><span class="Apple-converted-space">  </span>body.clean { cursor: none; }</p>
+<p class="p1"><span class="Apple-converted-space">  </span>body.clean #tools { opacity: 0; pointer-events: none; }<span class="Apple-converted-space">  </span>/* stays clickable above the menu */</p>
+<p class="p1"><span class="Apple-converted-space">  </span>button {</p>
+<p class="p1"><span class="Apple-converted-space">    </span>font: inherit; color: var(--text); cursor: pointer;</p>
+<p class="p1"><span class="Apple-converted-space">    </span>background: var(--panel); border: 1px solid var(--line); border-radius: 10px;</p>
+<p class="p1"><span class="Apple-converted-space">    </span>padding: 9px 14px; font-size: 13px; font-weight: 600; backdrop-filter: blur(8px);</p>
+<p class="p1"><span class="Apple-converted-space">  </span>}</p>
+<p class="p1"><span class="Apple-converted-space">  </span>button:hover { border-color: rgba(255, 255, 255, .4); }</p>
+<p class="p1"><span class="Apple-converted-space">  </span>button:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }</p>
+<p class="p1"><span class="Apple-converted-space">  </span>.dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #6b7090; margin-right: 8px; vertical-align: 1px; }</p>
+<p class="p1"><span class="Apple-converted-space">  </span>.dot.on { background: var(--mint); box-shadow: 0 0 10px var(--mint); }</p>
+<p class="p1"><span class="Apple-converted-space">  </span>.dot.err { background: var(--hot); }</p>
+<p class="p2"><br></p>
+<p class="p1"><span class="Apple-converted-space">  </span>/* ---------- telemetry ---------- */</p>
+<p class="p1"><span class="Apple-converted-space">  </span>#telemetry {</p>
+<p class="p1"><span class="Apple-converted-space">    </span>position: fixed; left: 16px; bottom: 16px; display: flex; gap: 18px;</p>
+<p class="p1"><span class="Apple-converted-space">    </span>background: var(--panel); border: 1px solid var(--line); border-radius: 10px;</p>
+<p class="p1"><span class="Apple-converted-space">    </span>padding: 8px 14px; font-family: var(--mono); font-size: 12px; backdrop-filter: blur(8px);</p>
+<p class="p1"><span class="Apple-converted-space">    </span>font-variant-numeric: tabular-nums;</p>
+<p class="p1"><span class="Apple-converted-space">  </span>}</p>
+<p class="p1"><span class="Apple-converted-space">  </span>#telemetry span { color: var(--dim); margin-right: 6px; }</p>
+<p class="p1"><span class="Apple-converted-space">  </span>#source { position: fixed; right: 16px; bottom: 16px; font-family: var(--mono); font-size: 11px;</p>
+<p class="p1"><span class="Apple-converted-space">    </span>letter-spacing: .1em; color: var(--dim); background: var(--panel); border: 1px solid var(--line);</p>
+<p class="p1"><span class="Apple-converted-space">    </span>border-radius: 10px; padding: 8px 12px; }</p>
+<p class="p2"><br></p>
+<p class="p1"><span class="Apple-converted-space">  </span>/* ---------- banners ---------- */</p>
+<p class="p1"><span class="Apple-converted-space">  </span>#banner {</p>
+<p class="p1"><span class="Apple-converted-space">    </span>position: fixed; top: 92px; left: 50%; transform: translateX(-50%);</p>
+<p class="p1"><span class="Apple-converted-space">    </span>background: var(--hot); color: #fff; font-weight: 800; letter-spacing: .28em; font-size: 14px;</p>
+<p class="p1"><span class="Apple-converted-space">    </span>padding: 8px 20px 8px 24px; border-radius: 6px; box-shadow: 0 0 26px rgba(255, 68, 102, .7);</p>
+<p class="p1"><span class="Apple-converted-space">    </span>opacity: 0; transition: opacity .12s;</p>
+<p class="p1"><span class="Apple-converted-space">  </span>}</p>
+<p class="p1"><span class="Apple-converted-space">  </span>#banner.show { opacity: 1; }</p>
+<p class="p1"><span class="Apple-converted-space">  </span>#toast {</p>
+<p class="p1"><span class="Apple-converted-space">    </span>position: fixed; bottom: 64px; left: 50%; transform: translateX(-50%);</p>
+<p class="p1"><span class="Apple-converted-space">    </span>background: var(--panel); border: 1px solid var(--line); border-radius: 10px;</p>
+<p class="p1"><span class="Apple-converted-space">    </span>padding: 10px 16px; font-size: 13px; opacity: 0; transition: opacity .25s; pointer-events: none;</p>
+<p class="p1"><span class="Apple-converted-space">    </span>max-width: 80vw; text-align: center;</p>
+<p class="p1"><span class="Apple-converted-space">  </span>}</p>
+<p class="p1"><span class="Apple-converted-space">  </span>#toast.show { opacity: 1; }</p>
+<p class="p1"><span class="Apple-converted-space">  </span>.pop {</p>
+<p class="p1"><span class="Apple-converted-space">    </span>position: fixed; left: 50%; top: 40%; transform: translate(-50%, 0);</p>
+<p class="p1"><span class="Apple-converted-space">    </span>font-family: var(--mono); font-weight: 800; font-size: 30px; color: var(--gold);</p>
+<p class="p1"><span class="Apple-converted-space">    </span>text-shadow: 0 2px 0 rgba(0, 0, 0, .45); pointer-events: none; animation: pop .9s ease-out forwards;</p>
+<p class="p1"><span class="Apple-converted-space">  </span>}</p>
+<p class="p1"><span class="Apple-converted-space">  </span>.pop.miss { color: #fff; opacity: .8; font-size: 20px; }</p>
+<p class="p1"><span class="Apple-converted-space">  </span>@keyframes pop { from { opacity: 1; transform: translate(-50%, 0) scale(.8); } to { opacity: 0; transform: translate(-50%, -90px) scale(1.15); } }</p>
+<p class="p1"><span class="Apple-converted-space">  </span>#flash { position: fixed; inset: 0; background: #fff; opacity: 0; pointer-events: none; }</p>
+<p class="p1"><span class="Apple-converted-space">  </span>#arrow {</p>
+<p class="p1"><span class="Apple-converted-space">    </span>position: fixed; left: 0; top: 0; width: 0; height: 0; pointer-events: none;</p>
+<p class="p1"><span class="Apple-converted-space">    </span>border-left: 13px solid transparent; border-right: 13px solid transparent; border-bottom: 24px solid var(--gold);</p>
+<p class="p1"><span class="Apple-converted-space">    </span>filter: drop-shadow(0 0 8px rgba(255, 194, 61, .9)); margin: -12px 0 0 -13px;</p>
+<p class="p1"><span class="Apple-converted-space">  </span>}</p>
+<p class="p2"><br></p>
+<p class="p1"><span class="Apple-converted-space">  </span>/* ---------- overlays ---------- */</p>
+<p class="p1"><span class="Apple-converted-space">  </span>.overlay {</p>
+<p class="p1"><span class="Apple-converted-space">    </span>position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;</p>
+<p class="p1"><span class="Apple-converted-space">    </span>background: radial-gradient(ellipse at center, rgba(12, 15, 34, .62), rgba(12, 15, 34, .82));</p>
+<p class="p1"><span class="Apple-converted-space">  </span>}</p>
+<p class="p1"><span class="Apple-converted-space">  </span>.card { width: min(520px, 92vw); text-align: center; padding: 8px; }</p>
+<p class="p1"><span class="Apple-converted-space">  </span>.kicker { font-family: var(--mono); font-size: 12px; letter-spacing: .3em; color: var(--gold); }</p>
+<p class="p1"><span class="Apple-converted-space">  </span>h1 { font-size: clamp(44px, 9vw, 84px); line-height: .95; margin: 10px 0 16px; font-weight: 900; letter-spacing: -.02em; font-style: italic; }</p>
+<p class="p1"><span class="Apple-converted-space">  </span>h1 span { color: var(--gold); }</p>
+<p class="p1"><span class="Apple-converted-space">  </span>.card p { color: #d8dbea; font-size: 15px; line-height: 1.55; margin: 0 auto 22px; max-width: 420px; }</p>
+<p class="p1"><span class="Apple-converted-space">  </span>.row { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }</p>
+<p class="p1"><span class="Apple-converted-space">  </span>.big { padding: 13px 22px; font-size: 15px; border-radius: 12px; }</p>
+<p class="p1"><span class="Apple-converted-space">  </span>.primary { background: var(--gold); color: #1a1405; border-color: var(--gold); }</p>
+<p class="p1"><span class="Apple-converted-space">  </span>.primary:hover { border-color: #fff; }</p>
+<p class="p1"><span class="Apple-converted-space">  </span>.hint { margin-top: 18px; font-size: 12.5px; color: #c3c8de; line-height: 1.9; }</p>
+<p class="p1"><span class="Apple-converted-space">  </span>kbd { font-family: var(--mono); font-size: 11px; background: rgba(255, 255, 255, .1); border: 1px solid var(--line); border-radius: 5px; padding: 1px 6px; }</p>
+<p class="p1"><span class="Apple-converted-space">  </span>.result { display: flex; justify-content: center; gap: 34px; margin: 6px 0 24px; }</p>
+<p class="p1"><span class="Apple-converted-space">  </span>.result div small { display: block; font-size: 10px; letter-spacing: .14em; color: var(--dim); font-weight: 600; }</p>
+<p class="p1"><span class="Apple-converted-space">  </span>.result div b { font-family: var(--mono); font-size: 30px; }</p>
+<p class="p2"><br></p>
+<p class="p1"><span class="Apple-converted-space">  </span>/* ---------- settings ---------- */</p>
+<p class="p1"><span class="Apple-converted-space">  </span>#settings {</p>
+<p class="p1"><span class="Apple-converted-space">    </span>position: fixed; top: 62px; right: 16px; width: 270px; background: var(--panel);</p>
+<p class="p1"><span class="Apple-converted-space">    </span>border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; backdrop-filter: blur(10px); font-size: 13px; z-index: 10;</p>
+<p class="p1"><span class="Apple-converted-space">  </span>}</p>
+<p class="p1"><span class="Apple-converted-space">  </span>#settings h2 { font-size: 11px; letter-spacing: .16em; color: var(--dim); margin: 0 0 10px; }</p>
+<p class="p1"><span class="Apple-converted-space">  </span>#settings label { display: flex; align-items: center; gap: 8px; padding: 4px 0; cursor: pointer; }</p>
+<p class="p1"><span class="Apple-converted-space">  </span>#settings input[type=range] { width: 100%; accent-color: var(--gold); }</p>
+<p class="p1"><span class="Apple-converted-space">  </span>#settings input[type=checkbox] { accent-color: var(--gold); width: 15px; height: 15px; }</p>
+<p class="p1"><span class="Apple-converted-space">  </span>#pad { position: relative; width: 96px; height: 96px; margin: 4px auto 10px; border: 1px solid var(--line); border-radius: 10px;</p>
+<p class="p1"><span class="Apple-converted-space">    </span>background: linear-gradient(var(--line), var(--line)) 50% 50% / 100% 1px no-repeat, linear-gradient(var(--line), var(--line)) 50% 50% / 1px 100% no-repeat; }</p>
+<p class="p1"><span class="Apple-converted-space">  </span>#padDot { position: absolute; left: 50%; top: 50%; width: 12px; height: 12px; margin: -6px; border-radius: 50%; background: var(--gold); box-shadow: 0 0 10px var(--gold); }</p>
+<p class="p1"><span class="Apple-converted-space">  </span>#settings .note { color: var(--dim); font-size: 11.5px; line-height: 1.5; margin: 8px 0 0; }</p>
+<p class="p1"><span class="Apple-converted-space">  </span>#settings button { width: 100%; margin-top: 10px; }</p>
+<p class="p1"><span class="Apple-converted-space">  </span>#fatal { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; padding: 30px; text-align: center; background: #0c0f22; font-size: 15px; line-height: 1.6; }</p>
+<p class="p1">&lt;/style&gt;</p>
+<p class="p1">&lt;/head&gt;</p>
+<p class="p1">&lt;body&gt;</p>
+<p class="p1">&lt;canvas id="c"&gt;&lt;/canvas&gt;</p>
+<p class="p2"><br></p>
+<p class="p1">&lt;div id="stats"&gt;</p>
+<p class="p1"><span class="Apple-converted-space">  </span>&lt;div class="stat"&gt;&lt;small&gt;SCORE&lt;/small&gt;&lt;b id="score"&gt;0&lt;/b&gt;&lt;/div&gt;</p>
+<p class="p1"><span class="Apple-converted-space">  </span>&lt;div class="stat"&gt;&lt;small&gt;TIME&lt;/small&gt;&lt;b id="time"&gt;60.0&lt;/b&gt;&lt;/div&gt;</p>
+<p class="p1"><span class="Apple-converted-space">  </span>&lt;div class="stat"&gt;&lt;small&gt;RINGS&lt;/small&gt;&lt;b id="rings"&gt;0/30&lt;/b&gt;&lt;/div&gt;</p>
+<p class="p1"><span class="Apple-converted-space">  </span>&lt;div class="stat"&gt;&lt;small&gt;COMBO&lt;/small&gt;&lt;b id="combo"&gt;x1&lt;/b&gt;&lt;/div&gt;</p>
+<p class="p1"><span class="Apple-converted-space">  </span>&lt;div class="stat"&gt;&lt;small&gt;LIVES&lt;/small&gt;&lt;b id="lives"&gt;♥♥♥&lt;/b&gt;&lt;/div&gt;</p>
+<p class="p1">&lt;/div&gt;</p>
+<p class="p2"><br></p>
+<p class="p1">&lt;div id="tools"&gt;</p>
+<p class="p1"><span class="Apple-converted-space">  </span>&lt;button id="btnConnect"&gt;&lt;i class="dot" id="connDot"&gt;&lt;/i&gt;&lt;span id="connText"&gt;Connect&lt;/span&gt;&lt;/button&gt;</p>
+<p class="p1"><span class="Apple-converted-space">  </span>&lt;button id="btnFull"&gt;Full screen&lt;/button&gt;</p>
+<p class="p1"><span class="Apple-converted-space">  </span>&lt;button id="btnAudio"&gt;Audio on&lt;/button&gt;</p>
+<p class="p1"><span class="Apple-converted-space">  </span>&lt;button id="btnSettings" aria-expanded="false"&gt;Settings&lt;/button&gt;</p>
+<p class="p1">&lt;/div&gt;</p>
+<p class="p2"><br></p>
+<p class="p1">&lt;div id="settings" hidden&gt;</p>
+<p class="p1"><span class="Apple-converted-space">  </span>&lt;h2&gt;CONTROLLER&lt;/h2&gt;</p>
+<p class="p1"><span class="Apple-converted-space">  </span>&lt;div id="pad"&gt;&lt;i id="padDot"&gt;&lt;/i&gt;&lt;/div&gt;</p>
+<p class="p1"><span class="Apple-converted-space">  </span>&lt;label&gt;&lt;input type="checkbox" id="optSwap"&gt; Swap roll and pitch axes&lt;/label&gt;</p>
+<p class="p1"><span class="Apple-converted-space">  </span>&lt;label&gt;&lt;input type="checkbox" id="optInvRoll"&gt; Invert left / right&lt;/label&gt;</p>
+<p class="p1"><span class="Apple-converted-space">  </span>&lt;label&gt;&lt;input type="checkbox" id="optInvPitch"&gt; Invert up / down&lt;/label&gt;</p>
+<p class="p1"><span class="Apple-converted-space">  </span>&lt;label style="display:block; margin-top:6px"&gt;Tilt for full deflection: &lt;b id="rangeVal"&gt;35°&lt;/b&gt;</p>
+<p class="p1"><span class="Apple-converted-space">    </span>&lt;input type="range" id="optRange" min="15" max="60" step="1" value="35"&gt;&lt;/label&gt;</p>
+<p class="p1"><span class="Apple-converted-space">  </span>&lt;label style="display:block; margin-top:6px"&gt;Flight speed: &lt;b id="speedVal"&gt;120%&lt;/b&gt;</p>
+<p class="p1"><span class="Apple-converted-space">    </span>&lt;input type="range" id="optSpeed" min="80" max="180" step="5" value="120"&gt;&lt;/label&gt;</p>
+<p class="p1"><span class="Apple-converted-space">  </span>&lt;label style="display:block; margin-top:6px"&gt;Up / down strength: &lt;b id="climbVal"&gt;150%&lt;/b&gt;</p>
+<p class="p1"><span class="Apple-converted-space">    </span>&lt;input type="range" id="optClimb" min="100" max="180" step="5" value="150"&gt;&lt;/label&gt;</p>
+<p class="p1"><span class="Apple-converted-space">  </span>&lt;button id="btnCenter"&gt;Re-centre (hold level, press C)&lt;/button&gt;</p>
+<p class="p1"><span class="Apple-converted-space">  </span>&lt;p class="note"&gt;Tilt the board and watch the dot. It should go right when you tilt right and up when you raise the nose. If not, use the switches above.&lt;/p&gt;</p>
+<p class="p1">&lt;/div&gt;</p>
+<p class="p2"><br></p>
+<p class="p1">&lt;div id="telemetry"&gt;</p>
+<p class="p1"><span class="Apple-converted-space">  </span>&lt;div&gt;&lt;span&gt;SPD&lt;/span&gt;&lt;b id="tSpd"&gt;0&lt;/b&gt;&lt;/div&gt;</p>
+<p class="p1"><span class="Apple-converted-space">  </span>&lt;div&gt;&lt;span&gt;ALT&lt;/span&gt;&lt;b id="tAlt"&gt;0&lt;/b&gt;&lt;/div&gt;</p>
+<p class="p1"><span class="Apple-converted-space">  </span>&lt;div&gt;&lt;span&gt;ROLL&lt;/span&gt;&lt;b id="tRoll"&gt;0°&lt;/b&gt;&lt;/div&gt;</p>
+<p class="p1"><span class="Apple-converted-space">  </span>&lt;div&gt;&lt;span&gt;PITCH&lt;/span&gt;&lt;b id="tPitch"&gt;0°&lt;/b&gt;&lt;/div&gt;</p>
+<p class="p1">&lt;/div&gt;</p>
+<p class="p1">&lt;div id="source"&gt;KEYBOARD&lt;/div&gt;</p>
+<p class="p2"><br></p>
+<p class="p1">&lt;div id="banner"&gt;⚠ PROXIMITY ⚠&lt;/div&gt;</p>
+<p class="p1">&lt;div id="arrow" hidden&gt;&lt;/div&gt;</p>
+<p class="p1">&lt;div id="toast"&gt;&lt;/div&gt;</p>
+<p class="p1">&lt;div id="flash"&gt;&lt;/div&gt;</p>
+<p class="p2"><br></p>
+<p class="p1">&lt;div class="overlay" id="menu"&gt;</p>
+<p class="p1"><span class="Apple-converted-space">  </span>&lt;div class="card"&gt;</p>
+<p class="p1"><span class="Apple-converted-space">    </span>&lt;div class="kicker"&gt;ESP32 + MPU6050&lt;/div&gt;</p>
+<p class="p1"><span class="Apple-converted-space">    </span>&lt;h1&gt;TILT &lt;span&gt;PILOT&lt;/span&gt;&lt;/h1&gt;</p>
+<p class="p1"><span class="Apple-converted-space">    </span>&lt;p&gt;Hold the board like a paper plane. Tilt it to bank, raise or drop the nose to climb or dive, and thread 30 rings through the city before the clock runs out.&lt;/p&gt;</p>
+<p class="p1"><span class="Apple-converted-space">    </span>&lt;div class="row"&gt;</p>
+<p class="p1"><span class="Apple-converted-space">      </span>&lt;button class="big" id="menuConnect"&gt;Connect controller&lt;/button&gt;</p>
+<p class="p1"><span class="Apple-converted-space">      </span>&lt;button class="big primary" id="menuStart"&gt;Start flight&lt;/button&gt;</p>
+<p class="p1"><span class="Apple-converted-space">    </span>&lt;/div&gt;</p>
+<p class="p1"><span class="Apple-converted-space">    </span>&lt;div class="hint"&gt;</p>
+<p class="p1"><span class="Apple-converted-space">      </span>Start with &lt;kbd&gt;Enter&lt;/kbd&gt; or the &lt;kbd&gt;BOOT&lt;/kbd&gt; button on the board.&lt;br&gt;</p>
+<p class="p1"><span class="Apple-converted-space">      </span>No board plugged in? &lt;kbd&gt;←&lt;/kbd&gt; &lt;kbd&gt;→&lt;/kbd&gt; &lt;kbd&gt;↑&lt;/kbd&gt; &lt;kbd&gt;↓&lt;/kbd&gt; or &lt;kbd&gt;WASD&lt;/kbd&gt; fly too.&lt;br&gt;</p>
+<p class="p1"><span class="Apple-converted-space">      </span>&lt;kbd&gt;C&lt;/kbd&gt; re-centre · &lt;kbd&gt;P&lt;/kbd&gt; pause · &lt;kbd&gt;F&lt;/kbd&gt; full screen</p>
+<p class="p1"><span class="Apple-converted-space">    </span>&lt;/div&gt;</p>
+<p class="p1"><span class="Apple-converted-space">  </span>&lt;/div&gt;</p>
+<p class="p1">&lt;/div&gt;</p>
+<p class="p2"><br></p>
+<p class="p1">&lt;div class="overlay" id="over" hidden&gt;</p>
+<p class="p1"><span class="Apple-converted-space">  </span>&lt;div class="card"&gt;</p>
+<p class="p1"><span class="Apple-converted-space">    </span>&lt;div class="kicker" id="overKicker"&gt;FLIGHT OVER&lt;/div&gt;</p>
+<p class="p1"><span class="Apple-converted-space">    </span>&lt;h1 id="overTitle"&gt;TIME &lt;span&gt;UP&lt;/span&gt;&lt;/h1&gt;</p>
+<p class="p1"><span class="Apple-converted-space">    </span>&lt;div class="result"&gt;</p>
+<p class="p1"><span class="Apple-converted-space">      </span>&lt;div&gt;&lt;small&gt;SCORE&lt;/small&gt;&lt;b id="overScore"&gt;0&lt;/b&gt;&lt;/div&gt;</p>
+<p class="p1"><span class="Apple-converted-space">      </span>&lt;div&gt;&lt;small&gt;RINGS&lt;/small&gt;&lt;b id="overRings"&gt;0/30&lt;/b&gt;&lt;/div&gt;</p>
+<p class="p1"><span class="Apple-converted-space">      </span>&lt;div&gt;&lt;small&gt;BEST&lt;/small&gt;&lt;b id="overBest"&gt;0&lt;/b&gt;&lt;/div&gt;</p>
+<p class="p1"><span class="Apple-converted-space">    </span>&lt;/div&gt;</p>
+<p class="p1"><span class="Apple-converted-space">    </span>&lt;div class="row"&gt;&lt;button class="big primary" id="overStart"&gt;Fly again&lt;/button&gt;&lt;/div&gt;</p>
+<p class="p1"><span class="Apple-converted-space">    </span>&lt;div class="hint"&gt;&lt;kbd&gt;Enter&lt;/kbd&gt; or the &lt;kbd&gt;BOOT&lt;/kbd&gt; button&lt;/div&gt;</p>
+<p class="p1"><span class="Apple-converted-space">  </span>&lt;/div&gt;</p>
+<p class="p1">&lt;/div&gt;</p>
+<p class="p2"><br></p>
+<p class="p1">&lt;div id="fatal" hidden&gt;The 3D library could not be loaded.&lt;br&gt;This page needs an internet connection the first time it opens (it loads three.js from a CDN).&lt;/div&gt;</p>
+<p class="p2"><br></p>
+<p class="p1">&lt;script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"&gt;&lt;/script&gt;</p>
+<p class="p1">&lt;script&gt;</p>
+<p class="p1">(function () {</p>
+<p class="p1">'use strict';</p>
+<p class="p2"><br></p>
+<p class="p1">const $ = (id) =&gt; document.getElementById(id);</p>
+<p class="p1">if (!window.THREE) { $('fatal').hidden = false; return; }</p>
+<p class="p2"><br></p>
+<p class="p1">/* =====================================================================</p>
+<p class="p1"><span class="Apple-converted-space">   </span>1. CONTROLLER<span class="Apple-converted-space">  </span>(Web Serial<span class="Apple-converted-space">  </span>&lt;-<span class="Apple-converted-space">  </span>ESP32 "T,roll,pitch" lines)</p>
+<p class="p1"><span class="Apple-converted-space">   </span>===================================================================== */</p>
+<p class="p1">const cfg = { swap: true, invRoll: false, invPitch: false, range: 35, speed: 1.2, climb: 1.5 }; <span class="Apple-converted-space">  </span>// swap: MPU6050 sits 90 degrees rotated on the breadboard</p>
+<p class="p1">try { Object.assign(cfg, JSON.parse(localStorage.getItem('tiltpilot.cfg2') || '{}')); } catch (e) {}</p>
+<p class="p1">const saveCfg = () =&gt; { try { localStorage.setItem('tiltpilot.cfg2', JSON.stringify(cfg)); } catch (e) {} };</p>
+<p class="p2"><br></p>
+<p class="p1">const sensor = { roll: 0, pitch: 0, zeroRoll: 0, zeroPitch: 0, lastT: -1e9, count: 0, hz: 0, needZero: true };</p>
+<p class="p1">let port = null, reader = null, connected = false, wantOpen = false;</p>
+<p class="p2"><br></p>
+<p class="p1">async function connect() {</p>
+<p class="p1"><span class="Apple-converted-space">  </span>initAudio();</p>
+<p class="p1"><span class="Apple-converted-space">  </span>if (connected) { disconnect(); return; }</p>
+<p class="p1"><span class="Apple-converted-space">  </span>if (!('serial' in navigator)) {</p>
+<p class="p1"><span class="Apple-converted-space">    </span>toast('Web Serial is not available here. Open this page in Chrome or Edge on a computer.', 5000);</p>
+<p class="p1"><span class="Apple-converted-space">    </span>return;</p>
+<p class="p1"><span class="Apple-converted-space">  </span>}</p>
+<p class="p1"><span class="Apple-converted-space">  </span>try {</p>
+<p class="p1"><span class="Apple-converted-space">    </span>port = await navigator.serial.requestPort();</p>
+<p class="p1"><span class="Apple-converted-space">    </span>await port.open({ baudRate: 115200 });</p>
+<p class="p1"><span class="Apple-converted-space">    </span>// Keep the ESP32 out of reset / bootloader (DTR + RTS drive EN and IO0).</p>
+<p class="p1"><span class="Apple-converted-space">    </span>try { await port.setSignals({ dataTerminalReady: false, requestToSend: false }); } catch (e) {}</p>
+<p class="p1"><span class="Apple-converted-space">    </span>connected = true; wantOpen = true; sensor.needZero = true;</p>
+<p class="p1"><span class="Apple-converted-space">    </span>setConn('on', 'Waiting for data…');</p>
+<p class="p1"><span class="Apple-converted-space">    </span>readLoop();</p>
+<p class="p1"><span class="Apple-converted-space">  </span>} catch (e) {</p>
+<p class="p1"><span class="Apple-converted-space">    </span>if (e &amp;&amp; e.name === 'NotFoundError') return;<span class="Apple-converted-space">            </span>// picker was cancelled</p>
+<p class="p1"><span class="Apple-converted-space">    </span>setConn('err', 'Connect');</p>
+<p class="p1"><span class="Apple-converted-space">    </span>toast('Could not open the port. Close the Arduino Serial Monitor (it locks the port) and try again.', 6000);</p>
+<p class="p1"><span class="Apple-converted-space">  </span>}</p>
+<p class="p1">}</p>
+<p class="p2"><br></p>
+<p class="p1">async function readLoop() {</p>
+<p class="p1"><span class="Apple-converted-space">  </span>const dec = new TextDecoder();</p>
+<p class="p1"><span class="Apple-converted-space">  </span>let buf = '';</p>
+<p class="p1"><span class="Apple-converted-space">  </span>try {</p>
+<p class="p1"><span class="Apple-converted-space">    </span>while (wantOpen &amp;&amp; port.readable) {</p>
+<p class="p1"><span class="Apple-converted-space">      </span>reader = port.readable.getReader();</p>
+<p class="p1"><span class="Apple-converted-space">      </span>try {</p>
+<p class="p1"><span class="Apple-converted-space">        </span>for (;;) {</p>
+<p class="p1"><span class="Apple-converted-space">          </span>const { value, done } = await reader.read();</p>
+<p class="p1"><span class="Apple-converted-space">          </span>if (done) break;</p>
+<p class="p1"><span class="Apple-converted-space">          </span>buf += dec.decode(value, { stream: true });</p>
+<p class="p1"><span class="Apple-converted-space">          </span>let nl;</p>
+<p class="p1"><span class="Apple-converted-space">          </span>while ((nl = buf.indexOf('\n')) &gt;= 0) {</p>
+<p class="p1"><span class="Apple-converted-space">            </span>onLine(buf.slice(0, nl).trim());</p>
+<p class="p1"><span class="Apple-converted-space">            </span>buf = buf.slice(nl + 1);</p>
+<p class="p1"><span class="Apple-converted-space">          </span>}</p>
+<p class="p1"><span class="Apple-converted-space">          </span>if (buf.length &gt; 4000) buf = '';</p>
+<p class="p1"><span class="Apple-converted-space">        </span>}</p>
+<p class="p1"><span class="Apple-converted-space">      </span>} finally { reader.releaseLock(); reader = null; }</p>
+<p class="p1"><span class="Apple-converted-space">      </span>if (!wantOpen) break;</p>
+<p class="p1"><span class="Apple-converted-space">    </span>}</p>
+<p class="p1"><span class="Apple-converted-space">  </span>} catch (e) { /* cable pulled */ }</p>
+<p class="p1"><span class="Apple-converted-space">  </span>try { await port.close(); } catch (e) {}</p>
+<p class="p1"><span class="Apple-converted-space">  </span>const lost = wantOpen;</p>
+<p class="p1"><span class="Apple-converted-space">  </span>connected = false; wantOpen = false; port = null;</p>
+<p class="p1"><span class="Apple-converted-space">  </span>setConn(lost ? 'err' : '', 'Connect');</p>
+<p class="p1"><span class="Apple-converted-space">  </span>if (lost) toast('Controller disconnected.');</p>
+<p class="p1">}</p>
+<p class="p2"><br></p>
+<p class="p1">function disconnect() {</p>
+<p class="p1"><span class="Apple-converted-space">  </span>wantOpen = false;</p>
+<p class="p1"><span class="Apple-converted-space">  </span>if (reader) reader.cancel().catch(() =&gt; {});</p>
+<p class="p1">}</p>
+<p class="p2"><br></p>
+<p class="p1">function onLine(line) {</p>
+<p class="p1"><span class="Apple-converted-space">  </span>if (line.charCodeAt(0) === 84 &amp;&amp; line.charCodeAt(1) === 44) { <span class="Apple-converted-space">      </span>// "T,"</p>
+<p class="p1"><span class="Apple-converted-space">    </span>const parts = line.split(',');</p>
+<p class="p1"><span class="Apple-converted-space">    </span>const r = parseFloat(parts[1]), p = parseFloat(parts[2]);</p>
+<p class="p1"><span class="Apple-converted-space">    </span>if (!isFinite(r) || !isFinite(p)) return;</p>
+<p class="p1"><span class="Apple-converted-space">    </span>sensor.roll = r; sensor.pitch = p;</p>
+<p class="p1"><span class="Apple-converted-space">    </span>sensor.lastT = performance.now(); sensor.count++;</p>
+<p class="p1"><span class="Apple-converted-space">    </span>if (sensor.needZero) { recentre(true); sensor.needZero = false; }</p>
+<p class="p1"><span class="Apple-converted-space">  </span>} else if (line === 'BTN') {</p>
+<p class="p1"><span class="Apple-converted-space">    </span>onAction(true);</p>
+<p class="p1"><span class="Apple-converted-space">  </span>} else if (line === 'READY') {</p>
+<p class="p1"><span class="Apple-converted-space">    </span>sensor.needZero = true;</p>
+<p class="p1"><span class="Apple-converted-space">  </span>} else if (line.startsWith('ERR,')) {</p>
+<p class="p1"><span class="Apple-converted-space">    </span>setConn('err', 'Sensor not found');</p>
+<p class="p1"><span class="Apple-converted-space">    </span>toast(line.slice(4), 4000);</p>
+<p class="p1"><span class="Apple-converted-space">  </span>}</p>
+<p class="p1">}</p>
+<p class="p2"><br></p>
+<p class="p1">function recentre(silent) {</p>
+<p class="p1"><span class="Apple-converted-space">  </span>sensor.zeroRoll = sensor.roll; sensor.zeroPitch = sensor.pitch;</p>
+<p class="p1"><span class="Apple-converted-space">  </span>if (!silent) toast('Centred. This pose is now straight and level.');</p>
+<p class="p1">}</p>
+<p class="p2"><br></p>
+<p class="p1">const sensorLive = () =&gt; connected &amp;&amp; performance.now() - sensor.lastT &lt; 400;</p>
+<p class="p1">const clamp = (v, a, b) =&gt; Math.max(a, Math.min(b, v));</p>
+<p class="p1">const deadzone = (v) =&gt; Math.abs(v) &lt; 1.5 ? 0 : v - Math.sign(v) * 1.5;</p>
+<p class="p2"><br></p>
+<p class="p1">function sensorInput(out) {</p>
+<p class="p1"><span class="Apple-converted-space">  </span>let r = sensor.roll - sensor.zeroRoll, p = sensor.pitch - sensor.zeroPitch;</p>
+<p class="p1"><span class="Apple-converted-space">  </span>if (cfg.swap) { const t = r; r = p; p = t; }</p>
+<p class="p1"><span class="Apple-converted-space">  </span>if (cfg.invRoll) r = -r;</p>
+<p class="p1"><span class="Apple-converted-space">  </span>if (cfg.invPitch) p = -p;</p>
+<p class="p1"><span class="Apple-converted-space">  </span>out.roll = clamp(deadzone(r) / cfg.range, -1, 1);</p>
+<p class="p1"><span class="Apple-converted-space">  </span>out.pitch = clamp(deadzone(p) / cfg.range, -1, 1);</p>
+<p class="p1">}</p>
+<p class="p2"><br></p>
+<p class="p1">setInterval(() =&gt; { <span class="Apple-converted-space">          </span>// packets per second, for the status pill</p>
+<p class="p1"><span class="Apple-converted-space">  </span>sensor.hz = sensor.count; sensor.count = 0;</p>
+<p class="p1"><span class="Apple-converted-space">  </span>if (connected &amp;&amp; sensorLive()) setConn('on', 'ESP32 · ' + sensor.hz + ' Hz');</p>
+<p class="p1">}, 1000);</p>
+<p class="p2"><br></p>
+<p class="p1">function setConn(cls, text) {</p>
+<p class="p1"><span class="Apple-converted-space">  </span>$('connDot').className = 'dot ' + cls;</p>
+<p class="p1"><span class="Apple-converted-space">  </span>$('connText').textContent = text;</p>
+<p class="p1"><span class="Apple-converted-space">  </span>$('menuConnect').textContent = connected ? 'Controller connected ✓' : 'Connect controller';</p>
+<p class="p1">}</p>
+<p class="p2"><br></p>
+<p class="p1">/* keyboard fallback */</p>
+<p class="p1">const keys = {};</p>
+<p class="p1">const kb = { roll: 0, pitch: 0 };</p>
+<p class="p1">addEventListener('keydown', (e) =&gt; {</p>
+<p class="p1"><span class="Apple-converted-space">  </span>if (e.target.tagName === 'INPUT' &amp;&amp; e.target.type !== 'checkbox' &amp;&amp; e.target.type !== 'range') return;</p>
+<p class="p1"><span class="Apple-converted-space">  </span>keys[e.code] = true;</p>
+<p class="p1"><span class="Apple-converted-space">  </span>if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) e.preventDefault();</p>
+<p class="p1"><span class="Apple-converted-space">  </span>if (e.repeat) return;</p>
+<p class="p1"><span class="Apple-converted-space">  </span>if (e.code === 'Enter' || e.code === 'Space') { e.preventDefault(); onAction(false); }</p>
+<p class="p1"><span class="Apple-converted-space">  </span>if (e.code === 'KeyC') recentre(false);</p>
+<p class="p1"><span class="Apple-converted-space">  </span>if (e.code === 'KeyP' &amp;&amp; state === 'playing') { paused = !paused; toast(paused ? 'Paused. Press P to resume.' : 'Go!'); }</p>
+<p class="p1"><span class="Apple-converted-space">  </span>if (e.code === 'KeyM') toggleAudio();</p>
+<p class="p1"><span class="Apple-converted-space">  </span>if (e.code === 'KeyF') toggleFull();</p>
+<p class="p1">});</p>
+<p class="p1">addEventListener('keyup', (e) =&gt; { keys[e.code] = false; });</p>
+<p class="p1">addEventListener('blur', () =&gt; { for (const k in keys) keys[k] = false; });</p>
+<p class="p2"><br></p>
+<p class="p1">/* =====================================================================</p>
+<p class="p1"><span class="Apple-converted-space">   </span>2. WORLD<span class="Apple-converted-space">  </span>(endless procedural city, generated around the plane)</p>
+<p class="p1"><span class="Apple-converted-space">   </span>===================================================================== */</p>
+<p class="p1">const CELL = 104;<span class="Apple-converted-space">          </span>// one city block + one road</p>
+<p class="p1">const ROAD = 36; <span class="Apple-converted-space">          </span>// road width</p>
+<p class="p1">const HR = ROAD / 2;</p>
+<p class="p1">const INSET = 4; <span class="Apple-converted-space">          </span>// pavement between kerb and building</p>
+<p class="p1">const LOT = CELL - ROAD - 2 * INSET; <span class="Apple-converted-space">  </span>// 60: buildable square in each block</p>
+<p class="p1">const VIEW = 8;<span class="Apple-converted-space">            </span>// blocks drawn in every direction</p>
+<p class="p1">const FOG_NEAR = 260, FOG_FAR = 780;</p>
+<p class="p2"><br></p>
+<p class="p1">const renderer = new THREE.WebGLRenderer({ canvas: $('c'), antialias: true });</p>
+<p class="p1">renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));</p>
+<p class="p1">const scene = new THREE.Scene();</p>
+<p class="p1">const FOG = new THREE.Color(0xf0a590);</p>
+<p class="p1">scene.fog = new THREE.Fog(FOG, FOG_NEAR, FOG_FAR);</p>
+<p class="p1">const camera = new THREE.PerspectiveCamera(68, 1, 2, 9000);</p>
+<p class="p2"><br></p>
+<p class="p1">scene.add(new THREE.HemisphereLight(0xfff0e0, 0x4a4a78, 0.95));</p>
+<p class="p1">const sun = new THREE.DirectionalLight(0xffe2b8, 0.75);</p>
+<p class="p1">sun.position.set(0.5, 0.8, -0.6);</p>
+<p class="p1">scene.add(sun);</p>
+<p class="p2"><br></p>
+<p class="p1">/* deterministic random number for (block i, block j, slot k) */</p>
+<p class="p1">function rnd(i, j, k) {</p>
+<p class="p1"><span class="Apple-converted-space">  </span>let h = (Math.imul(i, 374761393) + Math.imul(j, 668265263) + Math.imul(k, 1013904223)) | 0;</p>
+<p class="p1"><span class="Apple-converted-space">  </span>h = Math.imul(h ^ (h &gt;&gt;&gt; 15), 2246822507 | 0);</p>
+<p class="p1"><span class="Apple-converted-space">  </span>h = Math.imul(h ^ (h &gt;&gt;&gt; 13), 3266489909 | 0);</p>
+<p class="p1"><span class="Apple-converted-space">  </span>h ^= h &gt;&gt;&gt; 16;</p>
+<p class="p1"><span class="Apple-converted-space">  </span>return (h &gt;&gt;&gt; 0) / 4294967296;</p>
+<p class="p1">}</p>
+<p class="p2"><br></p>
+<p class="p1">const PALETTE = [0xecdcae, 0xd9bb8c, 0xc9704c, 0x8f9cb8, 0xe8e3d6, 0xb9a78e, 0x66739a, 0xf0c47c, 0xd98e62]</p>
+<p class="p1"><span class="Apple-converted-space">  </span>.map((c) =&gt; new THREE.Color(c));</p>
+<p class="p2"><br></p>
+<p class="p1">/* What stands on block (i, j)? Cached so drawing and collisions always agree. */</p>
+<p class="p1">const blockCache = new Map();</p>
+<p class="p1">function getBlock(i, j) {</p>
+<p class="p1"><span class="Apple-converted-space">  </span>const key = i + ',' + j;</p>
+<p class="p1"><span class="Apple-converted-space">  </span>let b = blockCache.get(key);</p>
+<p class="p1"><span class="Apple-converted-space">  </span>if (b) return b;</p>
+<p class="p1"><span class="Apple-converted-space">  </span>if (blockCache.size &gt; 6000) blockCache.clear();</p>
+<p class="p1"><span class="Apple-converted-space">  </span>const x0 = i * CELL + HR + INSET, z0 = j * CELL + HR + INSET;</p>
+<p class="p1"><span class="Apple-converted-space">  </span>b = { park: false, list: [], x0, z0 };</p>
+<p class="p1"><span class="Apple-converted-space">  </span>const type = rnd(i, j, 1);</p>
+<p class="p1"><span class="Apple-converted-space">  </span>if (type &lt; 0.13) {</p>
+<p class="p1"><span class="Apple-converted-space">    </span>b.park = true;</p>
+<p class="p1"><span class="Apple-converted-space">  </span>} else if (type &lt; 0.5) { <span class="Apple-converted-space">                      </span>// one tower fills the block</p>
+<p class="p1"><span class="Apple-converted-space">    </span>let h = 70 + rnd(i, j, 2) * 130, spire = false;</p>
+<p class="p1"><span class="Apple-converted-space">    </span>if (rnd(i, j, 3) &lt; 0.1) { h = 230 + rnd(i, j, 4) * 70; spire = true; }</p>
+<p class="p1"><span class="Apple-converted-space">    </span>b.list.push({ x0, x1: x0 + LOT, z0, z1: z0 + LOT, h, c: (rnd(i, j, 5) * PALETTE.length) | 0, seed: Math.floor(rnd(i, j, 6) * 1000) / 1000, spire });</p>
+<p class="p1"><span class="Apple-converted-space">  </span>} else { <span class="Apple-converted-space">                                      </span>// four smaller buildings</p>
+<p class="p1"><span class="Apple-converted-space">    </span>const s = (LOT - 4) / 2;</p>
+<p class="p1"><span class="Apple-converted-space">    </span>for (let a = 0; a &lt; 2; a++) for (let c = 0; c &lt; 2; c++) {</p>
+<p class="p1"><span class="Apple-converted-space">      </span>const k = 10 + (a * 2 + c) * 4;</p>
+<p class="p1"><span class="Apple-converted-space">      </span>if (rnd(i, j, k) &lt; 0.1) continue;</p>
+<p class="p1"><span class="Apple-converted-space">      </span>const bx = x0 + a * (s + 4), bz = z0 + c * (s + 4);</p>
+<p class="p1"><span class="Apple-converted-space">      </span>b.list.push({ x0: bx, x1: bx + s, z0: bz, z1: bz + s, h: 24 + rnd(i, j, k + 1) * 85,</p>
+<p class="p1"><span class="Apple-converted-space">        </span>c: (rnd(i, j, k + 2) * PALETTE.length) | 0, seed: Math.floor(rnd(i, j, k + 3) * 1000) / 1000, spire: false });</p>
+<p class="p1"><span class="Apple-converted-space">    </span>}</p>
+<p class="p1"><span class="Apple-converted-space">  </span>}</p>
+<p class="p1"><span class="Apple-converted-space">  </span>blockCache.set(key, b);</p>
+<p class="p1"><span class="Apple-converted-space">  </span>return b;</p>
+<p class="p1">}</p>
+<p class="p2"><br></p>
+<p class="p1">/* --- sky dome --- */</p>
+<p class="p1">const sky = new THREE.Mesh(</p>
+<p class="p1"><span class="Apple-converted-space">  </span>new THREE.SphereGeometry(6000, 32, 16),</p>
+<p class="p1"><span class="Apple-converted-space">  </span>new THREE.ShaderMaterial({</p>
+<p class="p1"><span class="Apple-converted-space">    </span>side: THREE.BackSide, depthWrite: false, fog: false,</p>
+<p class="p1"><span class="Apple-converted-space">    </span>uniforms: { uH: { value: FOG }, uM: { value: new THREE.Color(0x9a62cc) }, uT: { value: new THREE.Color(0x2438c2) } },</p>
+<p class="p1"><span class="Apple-converted-space">    </span>vertexShader: 'varying vec3 vDir; void main(){ vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',</p>
+<p class="p1"><span class="Apple-converted-space">    </span>fragmentShader: `</p>
+<p class="p1"><span class="Apple-converted-space">      </span>uniform vec3 uH, uM, uT; varying vec3 vDir;</p>
+<p class="p1"><span class="Apple-converted-space">      </span>void main(){</p>
+<p class="p1"><span class="Apple-converted-space">        </span>vec3 d = normalize(vDir);</p>
+<p class="p1"><span class="Apple-converted-space">        </span>vec3 c = mix(uH, uM, smoothstep(0.03, 0.3, d.y));</p>
+<p class="p1"><span class="Apple-converted-space">        </span>c = mix(c, uT, smoothstep(0.22, 0.8, d.y));</p>
+<p class="p1"><span class="Apple-converted-space">        </span>float s = max(dot(d, normalize(vec3(0.25, 0.1, -1.0))), 0.0);</p>
+<p class="p1"><span class="Apple-converted-space">        </span>c += vec3(1.0, 0.8, 0.5) * pow(s, 500.0) + vec3(1.0, 0.55, 0.3) * pow(s, 10.0) * 0.22;</p>
+<p class="p1"><span class="Apple-converted-space">        </span>gl_FragColor = vec4(c, 1.0);</p>
+<p class="p1"><span class="Apple-converted-space">      </span>}`</p>
+<p class="p1"><span class="Apple-converted-space">  </span>})</p>
+<p class="p1">);</p>
+<p class="p1">sky.renderOrder = -2; sky.frustumCulled = false;</p>
+<p class="p1">scene.add(sky);</p>
+<p class="p2"><br></p>
+<p class="p1">/* --- distant mountains (follow the plane, so they never get closer) --- */</p>
+<p class="p1">const mountains = new THREE.Group();</p>
+<p class="p1">{</p>
+<p class="p1"><span class="Apple-converted-space">  </span>const g = new THREE.ConeGeometry(1, 1, 5, 1, true).toNonIndexed();</p>
+<p class="p1"><span class="Apple-converted-space">  </span>g.translate(0, 0.5, 0); g.computeVertexNormals();</p>
+<p class="p1"><span class="Apple-converted-space">  </span>const m = new THREE.ShaderMaterial({</p>
+<p class="p1"><span class="Apple-converted-space">    </span>fog: false,</p>
+<p class="p1"><span class="Apple-converted-space">    </span>uniforms: { uFog: { value: FOG }, uA: { value: new THREE.Color(0xffa070) }, uB: { value: new THREE.Color(0xc65e7e) } },</p>
+<p class="p1"><span class="Apple-converted-space">    </span>vertexShader: 'varying vec3 vW; varying vec3 vN; void main(){ vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; vN = normalize(mat3(modelMatrix) * normal); gl_Position = projectionMatrix * viewMatrix * w; }',</p>
+<p class="p1"><span class="Apple-converted-space">    </span>fragmentShader: `</p>
+<p class="p1"><span class="Apple-converted-space">      </span>uniform vec3 uFog, uA, uB; varying vec3 vW; varying vec3 vN;</p>
+<p class="p1"><span class="Apple-converted-space">      </span>void main(){</p>
+<p class="p1"><span class="Apple-converted-space">        </span>float l = clamp(dot(normalize(vN), normalize(vec3(0.5, 0.3, -0.8))) * 0.5 + 0.5, 0.0, 1.0);</p>
+<p class="p1"><span class="Apple-converted-space">        </span>vec3 c = mix(uB, uA, l);</p>
+<p class="p1"><span class="Apple-converted-space">        </span>c = mix(uFog, c, 0.25 + 0.7 * smoothstep(-40.0, 520.0, vW.y));</p>
+<p class="p1"><span class="Apple-converted-space">        </span>gl_FragColor = vec4(c, 1.0);</p>
+<p class="p1"><span class="Apple-converted-space">      </span>}`</p>
+<p class="p1"><span class="Apple-converted-space">  </span>});</p>
+<p class="p1"><span class="Apple-converted-space">  </span>for (let k = 0; k &lt; 16; k++) {</p>
+<p class="p1"><span class="Apple-converted-space">    </span>const a = (k / 16) * Math.PI * 2 + rnd(k, 7, 1) * 0.25;</p>
+<p class="p1"><span class="Apple-converted-space">    </span>const dist = 2500 + rnd(k, 7, 2) * 900;</p>
+<p class="p1"><span class="Apple-converted-space">    </span>const cone = new THREE.Mesh(g, m);</p>
+<p class="p1"><span class="Apple-converted-space">    </span>const r = 420 + rnd(k, 7, 3) * 380;</p>
+<p class="p1"><span class="Apple-converted-space">    </span>cone.scale.set(r, 520 + rnd(k, 7, 4) * 520, r);</p>
+<p class="p1"><span class="Apple-converted-space">    </span>cone.position.set(Math.cos(a) * dist, -10, Math.sin(a) * dist);</p>
+<p class="p1"><span class="Apple-converted-space">    </span>cone.rotation.y = rnd(k, 7, 5) * 6.28;</p>
+<p class="p1"><span class="Apple-converted-space">    </span>cone.frustumCulled = false;</p>
+<p class="p1"><span class="Apple-converted-space">    </span>mountains.add(cone);</p>
+<p class="p1"><span class="Apple-converted-space">  </span>}</p>
+<p class="p1"><span class="Apple-converted-space">  </span>mountains.renderOrder = -1;</p>
+<p class="p1"><span class="Apple-converted-space">  </span>scene.add(mountains);</p>
+<p class="p1">}</p>
+<p class="p2"><br></p>
+<p class="p1">/* --- ground: roads, lane dashes and pavements are drawn in the shader --- */</p>
+<p class="p1">const fogU = { uFog: { value: FOG }, uNear: { value: FOG_NEAR }, uFar: { value: FOG_FAR } };</p>
+<p class="p1">const ground = new THREE.Mesh(</p>
+<p class="p1"><span class="Apple-converted-space">  </span>new THREE.PlaneGeometry(2600, 2600).rotateX(-Math.PI / 2),</p>
+<p class="p1"><span class="Apple-converted-space">  </span>new THREE.ShaderMaterial({</p>
+<p class="p1"><span class="Apple-converted-space">    </span>fog: false,</p>
+<p class="p1"><span class="Apple-converted-space">    </span>uniforms: Object.assign({ uCell: { value: CELL }, uHr: { value: HR } }, fogU),</p>
+<p class="p1"><span class="Apple-converted-space">    </span>vertexShader: 'varying vec3 vW; varying float vD; void main(){ vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; vec4 mv = viewMatrix * w; vD = -mv.z; gl_Position = projectionMatrix * mv; }',</p>
+<p class="p1"><span class="Apple-converted-space">    </span>fragmentShader: `</p>
+<p class="p1"><span class="Apple-converted-space">      </span>uniform vec3 uFog; uniform float uNear, uFar, uCell, uHr;</p>
+<p class="p1"><span class="Apple-converted-space">      </span>varying vec3 vW; varying float vD;</p>
+<p class="p1"><span class="Apple-converted-space">      </span>void main(){</p>
+<p class="p1"><span class="Apple-converted-space">        </span>vec2 p = vW.xz;</p>
+<p class="p1"><span class="Apple-converted-space">        </span>vec2 d = abs(mod(p + uCell * 0.5, uCell) - uCell * 0.5); <span class="Apple-converted-space">  </span>// distance to nearest road centre line</p>
+<p class="p1"><span class="Apple-converted-space">        </span>bool rx = d.x &lt; uHr, rz = d.y &lt; uHr;</p>
+<p class="p1"><span class="Apple-converted-space">        </span>vec3 col = vec3(0.60, 0.60, 0.68);<span class="Apple-converted-space">                          </span>// pavement</p>
+<p class="p1"><span class="Apple-converted-space">        </span>if (rx || rz) {</p>
+<p class="p1"><span class="Apple-converted-space">          </span>col = vec3(0.115, 0.12, 0.165); <span class="Apple-converted-space">                          </span>// asphalt</p>
+<p class="p1"><span class="Apple-converted-space">          </span>float detail = 1.0 - smoothstep(300.0, 620.0, vD);</p>
+<p class="p1"><span class="Apple-converted-space">          </span>vec3 yellow = vec3(1.0, 0.76, 0.16), white = vec3(0.86, 0.86, 0.9);</p>
+<p class="p1"><span class="Apple-converted-space">          </span>if (rx &amp;&amp; !rz) {</p>
+<p class="p1"><span class="Apple-converted-space">            </span>if (d.x &lt; 0.7 &amp;&amp; fract(p.y / 12.0) &lt; 0.5) col = mix(col, yellow, detail);</p>
+<p class="p1"><span class="Apple-converted-space">            </span>if (d.x &gt; uHr - 1.4) col = mix(col, white, detail * 0.8);</p>
+<p class="p1"><span class="Apple-converted-space">          </span>} else if (rz &amp;&amp; !rx) {</p>
+<p class="p1"><span class="Apple-converted-space">            </span>if (d.y &lt; 0.7 &amp;&amp; fract(p.x / 12.0) &lt; 0.5) col = mix(col, yellow, detail);</p>
+<p class="p1"><span class="Apple-converted-space">            </span>if (d.y &gt; uHr - 1.4) col = mix(col, white, detail * 0.8);</p>
+<p class="p1"><span class="Apple-converted-space">          </span>}</p>
+<p class="p1"><span class="Apple-converted-space">        </span>}</p>
+<p class="p1"><span class="Apple-converted-space">        </span>col = mix(col, uFog, smoothstep(uNear, uFar, vD));</p>
+<p class="p1"><span class="Apple-converted-space">        </span>gl_FragColor = vec4(col, 1.0);</p>
+<p class="p1"><span class="Apple-converted-space">      </span>}`</p>
+<p class="p1"><span class="Apple-converted-space">  </span>})</p>
+<p class="p1">);</p>
+<p class="p1">ground.frustumCulled = false;</p>
+<p class="p1">scene.add(ground);</p>
+<p class="p2"><br></p>
+<p class="p1">/* --- buildings: one instanced box, windows painted by the shader --- */</p>
+<p class="p1">const MAX_B = (2 * VIEW + 1) * (2 * VIEW + 1) * 4;</p>
+<p class="p1">const boxGeo = new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0);</p>
+<p class="p1">const bColor = new THREE.InstancedBufferAttribute(new Float32Array(MAX_B * 3), 3);</p>
+<p class="p1">const bSeed = new THREE.InstancedBufferAttribute(new Float32Array(MAX_B), 1);</p>
+<p class="p1">boxGeo.setAttribute('aColor', bColor);</p>
+<p class="p1">boxGeo.setAttribute('aSeed', bSeed);</p>
+<p class="p1">const buildings = new THREE.InstancedMesh(boxGeo, new THREE.ShaderMaterial({</p>
+<p class="p1"><span class="Apple-converted-space">  </span>fog: false, uniforms: Object.assign({}, fogU),</p>
+<p class="p1"><span class="Apple-converted-space">  </span>vertexShader: `</p>
+<p class="p1"><span class="Apple-converted-space">    </span>attribute vec3 aColor; attribute float aSeed;</p>
+<p class="p1"><span class="Apple-converted-space">    </span>varying vec3 vL; varying vec3 vN; varying vec3 vC; varying vec3 vS; varying float vSeed; varying float vD;</p>
+<p class="p1"><span class="Apple-converted-space">    </span>void main(){</p>
+<p class="p1"><span class="Apple-converted-space">      </span>vL = position; vN = normal; vC = aColor; vSeed = aSeed;</p>
+<p class="p1"><span class="Apple-converted-space">      </span>vS = vec3(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz), length(instanceMatrix[2].xyz));</p>
+<p class="p1"><span class="Apple-converted-space">      </span>vec4 mv = modelViewMatrix * instanceMatrix * vec4(position, 1.0);</p>
+<p class="p1"><span class="Apple-converted-space">      </span>vD = -mv.z;</p>
+<p class="p1"><span class="Apple-converted-space">      </span>gl_Position = projectionMatrix * mv;</p>
+<p class="p1"><span class="Apple-converted-space">    </span>}`,</p>
+<p class="p1"><span class="Apple-converted-space">  </span>fragmentShader: `</p>
+<p class="p1"><span class="Apple-converted-space">    </span>uniform vec3 uFog; uniform float uNear, uFar;</p>
+<p class="p1"><span class="Apple-converted-space">    </span>varying vec3 vL; varying vec3 vN; varying vec3 vC; varying vec3 vS; varying float vSeed; varying float vD;</p>
+<p class="p1"><span class="Apple-converted-space">    </span>float h21(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }</p>
+<p class="p1"><span class="Apple-converted-space">    </span>void main(){</p>
+<p class="p1"><span class="Apple-converted-space">      </span>vec3 col;</p>
+<p class="p1"><span class="Apple-converted-space">      </span>if (vN.y &gt; 0.5) {</p>
+<p class="p1"><span class="Apple-converted-space">        </span>col = vC * 0.62;<span class="Apple-converted-space">                                          </span>// roof</p>
+<p class="p1"><span class="Apple-converted-space">      </span>} else {</p>
+<p class="p1"><span class="Apple-converted-space">        </span>bool xf = abs(vN.x) &gt; 0.5;</p>
+<p class="p1"><span class="Apple-converted-space">        </span>float shade = vN.x &gt; 0.5 ? 1.0 : (vN.x &lt; -0.5 ? 0.74 : (vN.z &gt; 0.5 ? 0.8 : 0.92));</p>
+<p class="p1"><span class="Apple-converted-space">        </span>vec3 wall = vC * shade;</p>
+<p class="p1"><span class="Apple-converted-space">        </span>float w = xf ? vS.z : vS.x;</p>
+<p class="p1"><span class="Apple-converted-space">        </span>float u = (xf ? vL.z : vL.x) + 0.5;</p>
+<p class="p1"><span class="Apple-converted-space">        </span>vec2 n = vec2(max(1.0, floor(w / 4.4)), max(1.0, floor(vS.y / 5.6)));</p>
+<p class="p1"><span class="Apple-converted-space">        </span>vec2 g = vec2(u, vL.y) * n;</p>
+<p class="p1"><span class="Apple-converted-space">        </span>vec2 id = floor(g), f = fract(g);</p>
+<p class="p1"><span class="Apple-converted-space">        </span>float win = step(0.2, f.x) * step(f.x, 0.8) * step(0.24, f.y) * step(f.y, 0.74);</p>
+<p class="p1"><span class="Apple-converted-space">        </span>// seed and face are snapped to exact values so every pixel of a window gets the same random number</p>
+<p class="p1"><span class="Apple-converted-space">        </span>float sd = floor(vSeed * 1000.0 + 0.5);</p>
+<p class="p1"><span class="Apple-converted-space">        </span>float face = xf ? (vN.x &gt; 0.0 ? 1.0 : 2.0) : (vN.z &gt; 0.0 ? 3.0 : 4.0);</p>
+<p class="p1"><span class="Apple-converted-space">        </span>float r = h21(id + vec2(sd * 0.37 + face * 17.0, sd * 0.11 + face * 5.0));</p>
+<p class="p1"><span class="Apple-converted-space">        </span>vec3 dark = vec3(0.14, 0.16, 0.25);</p>
+<p class="p1"><span class="Apple-converted-space">        </span>vec3 lit = mix(vec3(1.0, 0.8, 0.38), vec3(1.0, 0.93, 0.68), fract(r * 9.0));</p>
+<p class="p1"><span class="Apple-converted-space">        </span>vec3 glass = mix(dark, lit, step(0.4, r));</p>
+<p class="p1"><span class="Apple-converted-space">        </span>vec3 nearCol = mix(wall, glass, win);</p>
+<p class="p1"><span class="Apple-converted-space">        </span>vec3 farCol = mix(wall, mix(dark, vec3(1.0, 0.86, 0.5), 0.6), 0.3); <span class="Apple-converted-space">  </span>// average, avoids shimmer far away</p>
+<p class="p1"><span class="Apple-converted-space">        </span>col = mix(farCol, nearCol, 1.0 - smoothstep(330.0, 640.0, vD));</p>
+<p class="p1"><span class="Apple-converted-space">      </span>}</p>
+<p class="p1"><span class="Apple-converted-space">      </span>col = mix(col, uFog, smoothstep(uNear, uFar, vD));</p>
+<p class="p1"><span class="Apple-converted-space">      </span>gl_FragColor = vec4(col, 1.0);</p>
+<p class="p1"><span class="Apple-converted-space">    </span>}`</p>
+<p class="p1">}), MAX_B);</p>
+<p class="p1">buildings.frustumCulled = false;</p>
+<p class="p1">scene.add(buildings);</p>
+<p class="p2"><br></p>
+<p class="p1">/* --- parks, trees, spires --- */</p>
+<p class="p1">const N_CELLS = (2 * VIEW + 1) * (2 * VIEW + 1);</p>
+<p class="p1">const TREES_PER_PARK = 8;</p>
+<p class="p1">const flatCone = (sides) =&gt; { const g = new THREE.ConeGeometry(1, 1, sides).toNonIndexed(); g.translate(0, 0.5, 0); g.computeVertexNormals(); return g; };</p>
+<p class="p1">const parks = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshLambertMaterial({ color: 0x3fbf58 }), N_CELLS);</p>
+<p class="p1">const trees = new THREE.InstancedMesh(flatCone(6), new THREE.MeshLambertMaterial({ color: 0x1f8a48 }), N_CELLS * TREES_PER_PARK);</p>
+<p class="p1">const spires = new THREE.InstancedMesh(flatCone(4), new THREE.MeshLambertMaterial({ color: 0x1b1d2c }), N_CELLS);</p>
+<p class="p1">for (const m of [parks, trees, spires]) { m.frustumCulled = false; scene.add(m); }</p>
+<p class="p2"><br></p>
+<p class="p1">let builtI = 1e9, builtJ = 1e9;</p>
+<p class="p1">const M = new THREE.Matrix4();</p>
+<p class="p1">function buildCity(ci, cj) {</p>
+<p class="p1"><span class="Apple-converted-space">  </span>if (ci === builtI &amp;&amp; cj === builtJ) return;</p>
+<p class="p1"><span class="Apple-converted-space">  </span>builtI = ci; builtJ = cj;</p>
+<p class="p1"><span class="Apple-converted-space">  </span>let nb = 0, np = 0, nt = 0, ns = 0;</p>
+<p class="p1"><span class="Apple-converted-space">  </span>for (let i = ci - VIEW; i &lt;= ci + VIEW; i++) for (let j = cj - VIEW; j &lt;= cj + VIEW; j++) {</p>
+<p class="p1"><span class="Apple-converted-space">    </span>const b = getBlock(i, j);</p>
+<p class="p1"><span class="Apple-converted-space">    </span>if (b.park) {</p>
+<p class="p1"><span class="Apple-converted-space">      </span>M.makeScale(LOT + 4, 0.8, LOT + 4).setPosition(b.x0 + LOT / 2, 0.4, b.z0 + LOT / 2);</p>
+<p class="p1"><span class="Apple-converted-space">      </span>parks.setMatrixAt(np++, M);</p>
+<p class="p1"><span class="Apple-converted-space">      </span>for (let t = 0; t &lt; TREES_PER_PARK; t++) {</p>
+<p class="p1"><span class="Apple-converted-space">        </span>const s = 2.6 + rnd(i, j, 40 + t) * 2.2;</p>
+<p class="p1"><span class="Apple-converted-space">        </span>M.makeScale(s, s * 3.1, s).setPosition(b.x0 + 5 + rnd(i, j, 50 + t) * (LOT - 10), 0.8, b.z0 + 5 + rnd(i, j, 60 + t) * (LOT - 10));</p>
+<p class="p1"><span class="Apple-converted-space">        </span>trees.setMatrixAt(nt++, M);</p>
+<p class="p1"><span class="Apple-converted-space">      </span>}</p>
+<p class="p1"><span class="Apple-converted-space">      </span>continue;</p>
+<p class="p1"><span class="Apple-converted-space">    </span>}</p>
+<p class="p1"><span class="Apple-converted-space">    </span>for (const q of b.list) {</p>
+<p class="p1"><span class="Apple-converted-space">      </span>M.makeScale(q.x1 - q.x0, q.h, q.z1 - q.z0).setPosition((q.x0 + q.x1) / 2, 0, (q.z0 + q.z1) / 2);</p>
+<p class="p1"><span class="Apple-converted-space">      </span>buildings.setMatrixAt(nb, M);</p>
+<p class="p1"><span class="Apple-converted-space">      </span>const col = PALETTE[q.c];</p>
+<p class="p1"><span class="Apple-converted-space">      </span>bColor.setXYZ(nb, col.r, col.g, col.b);</p>
+<p class="p1"><span class="Apple-converted-space">      </span>bSeed.setX(nb, q.seed);</p>
+<p class="p1"><span class="Apple-converted-space">      </span>nb++;</p>
+<p class="p1"><span class="Apple-converted-space">      </span>if (q.spire) {</p>
+<p class="p1"><span class="Apple-converted-space">        </span>M.makeScale(9, 55, 9).setPosition((q.x0 + q.x1) / 2, q.h, (q.z0 + q.z1) / 2);</p>
+<p class="p1"><span class="Apple-converted-space">        </span>spires.setMatrixAt(ns++, M);</p>
+<p class="p1"><span class="Apple-converted-space">      </span>}</p>
+<p class="p1"><span class="Apple-converted-space">    </span>}</p>
+<p class="p1"><span class="Apple-converted-space">  </span>}</p>
+<p class="p1"><span class="Apple-converted-space">  </span>buildings.count = nb; parks.count = np; trees.count = nt; spires.count = ns;</p>
+<p class="p1"><span class="Apple-converted-space">  </span>buildings.instanceMatrix.needsUpdate = true; bColor.needsUpdate = true; bSeed.needsUpdate = true;</p>
+<p class="p1"><span class="Apple-converted-space">  </span>parks.instanceMatrix.needsUpdate = true; trees.instanceMatrix.needsUpdate = true; spires.instanceMatrix.needsUpdate = true;</p>
+<p class="p1">}</p>
+<p class="p2"><br></p>
+<p class="p1">/* =====================================================================</p>
+<p class="p1"><span class="Apple-converted-space">   </span>3. PLANE, RINGS, EFFECTS</p>
+<p class="p1"><span class="Apple-converted-space">   </span>===================================================================== */</p>
+<p class="p1">const plane = new THREE.Group();</p>
+<p class="p1">let prop;</p>
+<p class="p1">{</p>
+<p class="p1"><span class="Apple-converted-space">  </span>const red = new THREE.MeshLambertMaterial({ color: 0xd9233f });</p>
+<p class="p1"><span class="Apple-converted-space">  </span>const white = new THREE.MeshLambertMaterial({ color: 0xf5f1e8 });</p>
+<p class="p1"><span class="Apple-converted-space">  </span>const dark = new THREE.MeshLambertMaterial({ color: 0x23242e });</p>
+<p class="p1"><span class="Apple-converted-space">  </span>const add = (geo, mat, x, y, z) =&gt; { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); plane.add(m); return m; };</p>
+<p class="p1"><span class="Apple-converted-space">  </span>const body = add(new THREE.SphereGeometry(1, 16, 12), red, 0, 0, 0); body.scale.set(1.05, 1.1, 3.3);</p>
+<p class="p1"><span class="Apple-converted-space">  </span>add(new THREE.BoxGeometry(12, 0.22, 1.9), white, 0, 0.55, -0.5); <span class="Apple-converted-space">                      </span>// wing</p>
+<p class="p1"><span class="Apple-converted-space">  </span>add(new THREE.BoxGeometry(4.4, 0.18, 1.1), white, 0, 0.25, 2.7);<span class="Apple-converted-space">                        </span>// tailplane</p>
+<p class="p1"><span class="Apple-converted-space">  </span>add(new THREE.BoxGeometry(0.2, 1.7, 1.2), white, 0, 1.0, 2.75); <span class="Apple-converted-space">                        </span>// fin</p>
+<p class="p1"><span class="Apple-converted-space">  </span>add(new THREE.BoxGeometry(0.25, 0.9, 0.25), dark, -1.1, -1.0, -0.6);<span class="Apple-converted-space">                    </span>// gear legs</p>
+<p class="p1"><span class="Apple-converted-space">  </span>add(new THREE.BoxGeometry(0.25, 0.9, 0.25), dark, 1.1, -1.0, -0.6);</p>
+<p class="p1"><span class="Apple-converted-space">  </span>add(new THREE.BoxGeometry(0.35, 0.7, 0.9), dark, -1.1, -1.5, -0.6); <span class="Apple-converted-space">                    </span>// wheels</p>
+<p class="p1"><span class="Apple-converted-space">  </span>add(new THREE.BoxGeometry(0.35, 0.7, 0.9), dark, 1.1, -1.5, -0.6);</p>
+<p class="p1"><span class="Apple-converted-space">  </span>add(new THREE.BoxGeometry(0.5, 0.3, 0.5), new THREE.MeshBasicMaterial({ color: 0xff2d55 }), -6.1, 0.55, -0.5); <span class="Apple-converted-space">  </span>// port light</p>
+<p class="p1"><span class="Apple-converted-space">  </span>add(new THREE.BoxGeometry(0.5, 0.3, 0.5), new THREE.MeshBasicMaterial({ color: 0x2dff9a }), 6.1, 0.55, -0.5);<span class="Apple-converted-space">    </span>// starboard light</p>
+<p class="p1"><span class="Apple-converted-space">  </span>prop = add(new THREE.BoxGeometry(3.6, 0.22, 0.08), dark, 0, 0, -3.35);</p>
+<p class="p1"><span class="Apple-converted-space">  </span>plane.rotation.order = 'YXZ';</p>
+<p class="p1"><span class="Apple-converted-space">  </span>scene.add(plane);</p>
+<p class="p1">}</p>
+<p class="p2"><br></p>
+<p class="p1">const RING_R = 11;</p>
+<p class="p1">const ringGeo = new THREE.TorusGeometry(RING_R, 0.85, 10, 44);</p>
+<p class="p1">const ringMeshes = [</p>
+<p class="p1"><span class="Apple-converted-space">  </span>new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: 0xffb428, fog: false })),</p>
+<p class="p1"><span class="Apple-converted-space">  </span>new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: 0xffd98a, fog: false, transparent: true, opacity: 0.45 })),</p>
+<p class="p1"><span class="Apple-converted-space">  </span>new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: 0xffd98a, fog: false, transparent: true, opacity: 0.2 }))</p>
+<p class="p1">];</p>
+<p class="p1">ringMeshes.forEach((m) =&gt; { m.visible = false; scene.add(m); });</p>
+<p class="p1">const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.7, 0.7, 700, 6),</p>
+<p class="p1"><span class="Apple-converted-space">  </span>new THREE.MeshBasicMaterial({ color: 0xffd27a, fog: false, transparent: true, opacity: 0.2, depthWrite: false }));</p>
+<p class="p1">beam.visible = false; scene.add(beam);</p>
+<p class="p1">const boom = new THREE.Mesh(new THREE.SphereGeometry(1, 14, 10),</p>
+<p class="p1"><span class="Apple-converted-space">  </span>new THREE.MeshBasicMaterial({ color: 0xffa02e, fog: false, transparent: true, opacity: 0 }));</p>
+<p class="p1">boom.visible = false; scene.add(boom);</p>
+<p class="p1">let boomT = 1;</p>
+<p class="p2"><br></p>
+<p class="p1">/* The course: 30 rings laid along the avenues, with the odd corner. */</p>
+<p class="p1">const TOTAL = 30;</p>
+<p class="p1">const DIRS = [[0, -1], [1, 0], [0, 1], [-1, 0]];<span class="Apple-converted-space">          </span>// N, E, S, W as (x, z)</p>
+<p class="p1">const DIR_YAW = [0, -Math.PI / 2, Math.PI, Math.PI / 2];</p>
+<p class="p1">let course = [];</p>
+<p class="p1">function buildCourse() {</p>
+<p class="p1"><span class="Apple-converted-space">  </span>course = [];</p>
+<p class="p1"><span class="Apple-converted-space">  </span>let x = 0, z = -60, y = 45, d = 0;</p>
+<p class="p1"><span class="Apple-converted-space">  </span>const R = Math.random;</p>
+<p class="p1"><span class="Apple-converted-space">  </span>for (let k = 0; k &lt; TOTAL; k++) {</p>
+<p class="p1"><span class="Apple-converted-space">    </span>if (k &gt; 1 &amp;&amp; R() &lt; 0.3) {</p>
+<p class="p1"><span class="Apple-converted-space">      </span>// fly on to the next crossroads, turn, then place the ring down the new street</p>
+<p class="p1"><span class="Apple-converted-space">      </span>const ahead = 50;</p>
+<p class="p1"><span class="Apple-converted-space">      </span>if (d === 0) z = Math.floor((z - ahead) / CELL) * CELL;</p>
+<p class="p1"><span class="Apple-converted-space">      </span>else if (d === 2) z = Math.ceil((z + ahead) / CELL) * CELL;</p>
+<p class="p1"><span class="Apple-converted-space">      </span>else if (d === 1) x = Math.ceil((x + ahead) / CELL) * CELL;</p>
+<p class="p1"><span class="Apple-converted-space">      </span>else x = Math.floor((x - ahead) / CELL) * CELL;</p>
+<p class="p1"><span class="Apple-converted-space">      </span>d = (d + (R() &lt; 0.5 ? 1 : 3)) % 4;</p>
+<p class="p1"><span class="Apple-converted-space">      </span>const step = 130 + R() * 50;</p>
+<p class="p1"><span class="Apple-converted-space">      </span>x += DIRS[d][0] * step; z += DIRS[d][1] * step;</p>
+<p class="p1"><span class="Apple-converted-space">    </span>} else {</p>
+<p class="p1"><span class="Apple-converted-space">      </span>const step = 160 + R() * 90;</p>
+<p class="p1"><span class="Apple-converted-space">      </span>x += DIRS[d][0] * step; z += DIRS[d][1] * step;</p>
+<p class="p1"><span class="Apple-converted-space">    </span>}</p>
+<p class="p1"><span class="Apple-converted-space">    </span>y = clamp(y + (R() - 0.5) * 50, 18, 95);</p>
+<p class="p1"><span class="Apple-converted-space">    </span>course.push({ x, y, z, d });</p>
+<p class="p1"><span class="Apple-converted-space">  </span>}</p>
+<p class="p1">}</p>
+<p class="p2"><br></p>
+<p class="p1">/* =====================================================================</p>
+<p class="p1"><span class="Apple-converted-space">   </span>4. GAME STATE AND RULES</p>
+<p class="p1"><span class="Apple-converted-space">   </span>===================================================================== */</p>
+<p class="p1">let state = 'menu';<span class="Apple-converted-space">          </span>// 'menu' | 'playing' | 'over'</p>
+<p class="p1">let paused = false;</p>
+<p class="p1">const pos = new THREE.Vector3(0, 55, 0);</p>
+<p class="p1">let yaw = 0, bank = 0, pitchA = 0, speed = 48;</p>
+<p class="p1">let score = 0, timeLeft = 60, ringsGot = 0, ringIdx = 0, combo = 1, lives = 3;</p>
+<p class="p1">let lastRingT = -99, invuln = 0, proxAcc = 0, shake = 0, clock = 0;</p>
+<p class="p1">const input = { roll: 0, pitch: 0 };</p>
+<p class="p1">const camPos = new THREE.Vector3(0, 62, 26);</p>
+<p class="p1">let best = 0;</p>
+<p class="p1">try { best = parseInt(localStorage.getItem('tiltpilot.best') || '0', 10) || 0; } catch (e) {}</p>
+<p class="p2"><br></p>
+<p class="p1">/* Full screen hides the browser tabs and address bar. Browsers only allow it from a click or key press,</p>
+<p class="p1"><span class="Apple-converted-space">   </span>so starting with the BOOT button cannot switch it on by itself: press F once and it stays on. */</p>
+<p class="p1">function goFull() {</p>
+<p class="p1"><span class="Apple-converted-space">  </span>const el = document.documentElement;</p>
+<p class="p1"><span class="Apple-converted-space">  </span>if (!document.fullscreenElement &amp;&amp; el.requestFullscreen) el.requestFullscreen().catch(() =&gt; {});</p>
+<p class="p1">}</p>
+<p class="p1">function toggleFull() {</p>
+<p class="p1"><span class="Apple-converted-space">  </span>if (document.fullscreenElement) document.exitFullscreen().catch(() =&gt; {});</p>
+<p class="p1"><span class="Apple-converted-space">  </span>else goFull();</p>
+<p class="p1">}</p>
+<p class="p1">document.addEventListener('fullscreenchange', () =&gt; {</p>
+<p class="p1"><span class="Apple-converted-space">  </span>$('btnFull').textContent = document.fullscreenElement ? 'Exit full screen' : 'Full screen';</p>
+<p class="p1">});</p>
+<p class="p1">let lastMouse = 0;</p>
+<p class="p1">addEventListener('mousemove', () =&gt; { lastMouse = performance.now(); });</p>
+<p class="p2"><br></p>
+<p class="p1">function startGame(fromBoard) {</p>
+<p class="p1"><span class="Apple-converted-space">  </span>if (fromBoard !== true) goFull();</p>
+<p class="p1"><span class="Apple-converted-space">  </span>initAudio();</p>
+<p class="p1"><span class="Apple-converted-space">  </span>state = 'playing'; paused = false;</p>
+<p class="p1"><span class="Apple-converted-space">  </span>pos.set(0, 45, 0); yaw = 0; bank = 0; pitchA = 0; speed = 48;</p>
+<p class="p1"><span class="Apple-converted-space">  </span>score = 0; timeLeft = 60; ringsGot = 0; ringIdx = 0; combo = 1; lives = 3;</p>
+<p class="p1"><span class="Apple-converted-space">  </span>lastRingT = -99; invuln = 1.5; proxAcc = 0;</p>
+<p class="p1"><span class="Apple-converted-space">  </span>buildCourse();</p>
+<p class="p1"><span class="Apple-converted-space">  </span>camPos.set(pos.x, pos.y + 8, pos.z + 26);</p>
+<p class="p1"><span class="Apple-converted-space">  </span>if (sensorLive()) recentre(true);</p>
+<p class="p1"><span class="Apple-converted-space">  </span>$('menu').hidden = true; $('over').hidden = true;</p>
+<p class="p1"><span class="Apple-converted-space">  </span>placeRings();</p>
+<p class="p1">}</p>
+<p class="p2"><br></p>
+<p class="p1">function endGame(kicker, a, b) {</p>
+<p class="p1"><span class="Apple-converted-space">  </span>state = 'over';</p>
+<p class="p1"><span class="Apple-converted-space">  </span>if (score &gt; best) { best = Math.round(score); try { localStorage.setItem('tiltpilot.best', String(best)); } catch (e) {} }</p>
+<p class="p1"><span class="Apple-converted-space">  </span>$('overKicker').textContent = kicker;</p>
+<p class="p1"><span class="Apple-converted-space">  </span>$('overTitle').innerHTML = a + ' &lt;span&gt;' + b + '&lt;/span&gt;';</p>
+<p class="p1"><span class="Apple-converted-space">  </span>$('overScore').textContent = Math.round(score);</p>
+<p class="p1"><span class="Apple-converted-space">  </span>$('overRings').textContent = ringsGot + '/' + TOTAL;</p>
+<p class="p1"><span class="Apple-converted-space">  </span>$('overBest').textContent = best;</p>
+<p class="p1"><span class="Apple-converted-space">  </span>$('over').hidden = false;</p>
+<p class="p1"><span class="Apple-converted-space">  </span>$('banner').classList.remove('show');</p>
+<p class="p1"><span class="Apple-converted-space">  </span>ringMeshes.forEach((m) =&gt; { m.visible = false; }); beam.visible = false;</p>
+<p class="p1"><span class="Apple-converted-space">  </span>// park the plane back over an avenue so the backdrop keeps cruising cleanly</p>
+<p class="p1"><span class="Apple-converted-space">  </span>yaw = Math.round(yaw / (Math.PI / 2)) * (Math.PI / 2);</p>
+<p class="p1"><span class="Apple-converted-space">  </span>if (Math.abs(Math.sin(yaw)) &gt; 0.7) pos.z = Math.round(pos.z / CELL) * CELL;</p>
+<p class="p1"><span class="Apple-converted-space">  </span>else pos.x = Math.round(pos.x / CELL) * CELL;</p>
+<p class="p1"><span class="Apple-converted-space">  </span>pos.y = Math.max(pos.y, 58);</p>
+<p class="p1">}</p>
+<p class="p2"><br></p>
+<p class="p1">/* Enter / Space / BOOT button */</p>
+<p class="p1">function onAction(fromBoard) {</p>
+<p class="p1"><span class="Apple-converted-space">  </span>if (state === 'playing') { if (fromBoard) recentre(false); return; }</p>
+<p class="p1"><span class="Apple-converted-space">  </span>startGame(fromBoard);</p>
+<p class="p1">}</p>
+<p class="p2"><br></p>
+<p class="p1">function placeRings() {</p>
+<p class="p1"><span class="Apple-converted-space">  </span>for (let k = 0; k &lt; 3; k++) {</p>
+<p class="p1"><span class="Apple-converted-space">    </span>const r = course[ringIdx + k], m = ringMeshes[k];</p>
+<p class="p1"><span class="Apple-converted-space">    </span>if (!r || state !== 'playing') { m.visible = false; continue; }</p>
+<p class="p1"><span class="Apple-converted-space">    </span>m.visible = true; m.position.set(r.x, r.y, r.z);</p>
+<p class="p1"><span class="Apple-converted-space">    </span>m.rotation.y = (r.d === 1 || r.d === 3) ? Math.PI / 2 : 0;</p>
+<p class="p1"><span class="Apple-converted-space">  </span>}</p>
+<p class="p1"><span class="Apple-converted-space">  </span>const r = course[ringIdx];</p>
+<p class="p1"><span class="Apple-converted-space">  </span>beam.visible = !!r &amp;&amp; state === 'playing';</p>
+<p class="p1"><span class="Apple-converted-space">  </span>if (r) beam.position.set(r.x, r.y + 350 + RING_R, r.z);</p>
+<p class="p1">}</p>
+<p class="p2"><br></p>
+<p class="p1">function nextRing() {</p>
+<p class="p1"><span class="Apple-converted-space">  </span>ringIdx++;</p>
+<p class="p1"><span class="Apple-converted-space">  </span>if (ringIdx &gt;= TOTAL) {</p>
+<p class="p1"><span class="Apple-converted-space">    </span>score += Math.round(timeLeft) * 10; <span class="Apple-converted-space">      </span>// time bonus</p>
+<p class="p1"><span class="Apple-converted-space">    </span>blip(660, 0.12, 0.2); blip(880, 0.12, 0.2, 0.12); blip(1320, 0.3, 0.2, 0.24);</p>
+<p class="p1"><span class="Apple-converted-space">    </span>endGame(ringsGot === TOTAL ? 'PERFECT RUN' : 'FLIGHT OVER', 'COURSE', 'COMPLETE');</p>
+<p class="p1"><span class="Apple-converted-space">    </span>return;</p>
+<p class="p1"><span class="Apple-converted-space">  </span>}</p>
+<p class="p1"><span class="Apple-converted-space">  </span>placeRings();</p>
+<p class="p1">}</p>
+<p class="p2"><br></p>
+<p class="p1">function crash() {</p>
+<p class="p1"><span class="Apple-converted-space">  </span>lives--; combo = 1; shake = 0.5;</p>
+<p class="p1"><span class="Apple-converted-space">  </span>boom.position.copy(pos); boom.visible = true; boomT = 0;</p>
+<p class="p1"><span class="Apple-converted-space">  </span>flash(0.85); noise(0.5, 0.35);</p>
+<p class="p1"><span class="Apple-converted-space">  </span>if (lives &lt;= 0) { endGame('OUT OF LIVES', 'CRASHED', 'OUT'); return; }</p>
+<p class="p1"><span class="Apple-converted-space">  </span>// back on the avenue, lined up with the next ring</p>
+<p class="p1"><span class="Apple-converted-space">  </span>const r = course[ringIdx];</p>
+<p class="p1"><span class="Apple-converted-space">  </span>pos.set(r.x - DIRS[r.d][0] * 150, Math.max(r.y, 30), r.z - DIRS[r.d][1] * 150);</p>
+<p class="p1"><span class="Apple-converted-space">  </span>yaw = DIR_YAW[r.d]; bank = 0; pitchA = 0; invuln = 2.2;</p>
+<p class="p1"><span class="Apple-converted-space">  </span>camPos.set(pos.x + Math.sin(yaw) * 26, pos.y + 8, pos.z + Math.cos(yaw) * 26);</p>
+<p class="p1">}</p>
+<p class="p2"><br></p>
+<p class="p1">function updateInput(dt) {</p>
+<p class="p1"><span class="Apple-converted-space">  </span>if (sensorLive()) {</p>
+<p class="p1"><span class="Apple-converted-space">    </span>sensorInput(input);</p>
+<p class="p1"><span class="Apple-converted-space">  </span>} else {</p>
+<p class="p1"><span class="Apple-converted-space">    </span>const tr = (keys.ArrowRight || keys.KeyD ? 1 : 0) - (keys.ArrowLeft || keys.KeyA ? 1 : 0);</p>
+<p class="p1"><span class="Apple-converted-space">    </span>const tp = (keys.ArrowUp || keys.KeyW ? 1 : 0) - (keys.ArrowDown || keys.KeyS ? 1 : 0);</p>
+<p class="p1"><span class="Apple-converted-space">    </span>kb.roll += (tr - kb.roll) * Math.min(1, dt * 7);</p>
+<p class="p1"><span class="Apple-converted-space">    </span>kb.pitch += (tp - kb.pitch) * Math.min(1, dt * 7);</p>
+<p class="p1"><span class="Apple-converted-space">    </span>input.roll = kb.roll; input.pitch = kb.pitch;</p>
+<p class="p1"><span class="Apple-converted-space">  </span>}</p>
+<p class="p1">}</p>
+<p class="p2"><br></p>
+<p class="p1">const MAX_BANK = 1.1, MAX_PITCH = 0.62, TURN_RATE = 1.9;</p>
+<p class="p1">const fwd = new THREE.Vector3();</p>
+<p class="p2"><br></p>
+<p class="p1">function updateFlight(dt) {</p>
+<p class="p1"><span class="Apple-converted-space">  </span>const auto = state !== 'playing'; <span class="Apple-converted-space">                      </span>// menu / game-over: cruise straight down the avenue</p>
+<p class="p1"><span class="Apple-converted-space">  </span>const ir = auto ? 0 : input.roll, ip = auto ? 0 : input.pitch;</p>
+<p class="p1"><span class="Apple-converted-space">  </span>bank += (ir * MAX_BANK - bank) * Math.min(1, dt * 5.5);</p>
+<p class="p1"><span class="Apple-converted-space">  </span>pitchA += (ip * MAX_PITCH * cfg.climb - pitchA) * Math.min(1, dt * 4.5 * cfg.climb); <span class="Apple-converted-space">  </span>// steeper and snappier with cfg.climb</p>
+<p class="p1"><span class="Apple-converted-space">  </span>yaw -= (bank / MAX_BANK) * TURN_RATE * cfg.speed * dt;</p>
+<p class="p1"><span class="Apple-converted-space">  </span>if (auto) {</p>
+<p class="p1"><span class="Apple-converted-space">    </span>yaw += (Math.round(yaw / (Math.PI / 2)) * (Math.PI / 2) - yaw) * Math.min(1, dt * 2);</p>
+<p class="p1"><span class="Apple-converted-space">    </span>const onX = Math.abs(Math.sin(yaw)) &gt; 0.7;</p>
+<p class="p1"><span class="Apple-converted-space">    </span>if (onX) pos.z += (Math.round(pos.z / CELL) * CELL - pos.z) * Math.min(1, dt * 1.5);</p>
+<p class="p1"><span class="Apple-converted-space">    </span>else pos.x += (Math.round(pos.x / CELL) * CELL - pos.x) * Math.min(1, dt * 1.5);</p>
+<p class="p1"><span class="Apple-converted-space">    </span>pos.y += (58 - pos.y) * Math.min(1, dt);</p>
+<p class="p1"><span class="Apple-converted-space">    </span>speed = 40;</p>
+<p class="p1"><span class="Apple-converted-space">  </span>} else {</p>
+<p class="p1"><span class="Apple-converted-space">    </span>speed = (48 + ringsGot * 0.45) * cfg.speed;</p>
+<p class="p1"><span class="Apple-converted-space">  </span>}</p>
+<p class="p1"><span class="Apple-converted-space">  </span>fwd.set(-Math.sin(yaw) * Math.cos(pitchA), Math.sin(pitchA), -Math.cos(yaw) * Math.cos(pitchA));</p>
+<p class="p1"><span class="Apple-converted-space">  </span>pos.addScaledVector(fwd, speed * dt);</p>
+<p class="p1"><span class="Apple-converted-space">  </span>if (pos.y &lt; 3.2) { pos.y = 3.2; if (pitchA &lt; 0) pitchA *= 0.6; }</p>
+<p class="p1"><span class="Apple-converted-space">  </span>if (pos.y &gt; 300) pos.y = 300;</p>
+<p class="p1"><span class="Apple-converted-space">  </span>plane.position.copy(pos);</p>
+<p class="p1"><span class="Apple-converted-space">  </span>plane.rotation.set(pitchA, yaw, -bank);</p>
+<p class="p1"><span class="Apple-converted-space">  </span>prop.rotation.z += dt * 40;</p>
+<p class="p1">}</p>
+<p class="p2"><br></p>
+<p class="p1">function updateRules(dt) {</p>
+<p class="p1"><span class="Apple-converted-space">  </span>timeLeft -= dt;</p>
+<p class="p1"><span class="Apple-converted-space">  </span>if (invuln &gt; 0) invuln -= dt;</p>
+<p class="p1"><span class="Apple-converted-space">  </span>if (timeLeft &lt;= 0) { timeLeft = 0; noise(0.3, 0.2); endGame('FLIGHT OVER', 'TIME', 'UP'); return; }</p>
+<p class="p2"><br></p>
+<p class="p1"><span class="Apple-converted-space">  </span>/* rings */</p>
+<p class="p1"><span class="Apple-converted-space">  </span>const r = course[ringIdx];</p>
+<p class="p1"><span class="Apple-converted-space">  </span>const dx = pos.x - r.x, dy = pos.y - r.y, dz = pos.z - r.z;</p>
+<p class="p1"><span class="Apple-converted-space">  </span>if (dx * dx + dy * dy + dz * dz &lt; (RING_R - 1) * (RING_R - 1)) {</p>
+<p class="p1"><span class="Apple-converted-space">    </span>combo = (clock - lastRingT &lt; 9 &amp;&amp; ringsGot &gt; 0) ? Math.min(combo + 1, 5) : 1; <span class="Apple-converted-space">  </span>// quick rings build the multiplier</p>
+<p class="p1"><span class="Apple-converted-space">    </span>lastRingT = clock; ringsGot++;</p>
+<p class="p1"><span class="Apple-converted-space">    </span>const pts = 50 * combo;</p>
+<p class="p1"><span class="Apple-converted-space">    </span>score += pts; timeLeft += 5;</p>
+<p class="p1"><span class="Apple-converted-space">    </span>pop('+' + pts); flash(0.18, '#ffd76a');</p>
+<p class="p1"><span class="Apple-converted-space">    </span>blip(880, 0.09, 0.22); blip(1320, 0.16, 0.2, 0.08);</p>
+<p class="p1"><span class="Apple-converted-space">    </span>nextRing();</p>
+<p class="p1"><span class="Apple-converted-space">    </span>if (state !== 'playing') return;</p>
+<p class="p1"><span class="Apple-converted-space">  </span>} else if (dx * DIRS[r.d][0] + dz * DIRS[r.d][1] &gt; 40) {<span class="Apple-converted-space">        </span>// flew past it</p>
+<p class="p1"><span class="Apple-converted-space">    </span>combo = 1; pop('MISSED', true); blip(180, 0.2, 0.15);</p>
+<p class="p1"><span class="Apple-converted-space">    </span>nextRing();</p>
+<p class="p1"><span class="Apple-converted-space">    </span>if (state !== 'playing') return;</p>
+<p class="p1"><span class="Apple-converted-space">  </span>}</p>
+<p class="p2"><br></p>
+<p class="p1"><span class="Apple-converted-space">  </span>/* buildings */</p>
+<p class="p1"><span class="Apple-converted-space">  </span>const b = getBlock(Math.floor(pos.x / CELL), Math.floor(pos.z / CELL));</p>
+<p class="p1"><span class="Apple-converted-space">  </span>let near = false;</p>
+<p class="p1"><span class="Apple-converted-space">  </span>for (const q of b.list) {</p>
+<p class="p1"><span class="Apple-converted-space">    </span>const ex = Math.max(q.x0 - pos.x, 0, pos.x - q.x1);</p>
+<p class="p1"><span class="Apple-converted-space">    </span>const ez = Math.max(q.z0 - pos.z, 0, pos.z - q.z1);</p>
+<p class="p1"><span class="Apple-converted-space">    </span>const ey = Math.max(pos.y - q.h, 0);</p>
+<p class="p1"><span class="Apple-converted-space">    </span>const d2 = ex * ex + ey * ey + ez * ez;</p>
+<p class="p1"><span class="Apple-converted-space">    </span>if (d2 &lt; 2.3 * 2.3 &amp;&amp; invuln &lt;= 0) { crash(); return; }</p>
+<p class="p1"><span class="Apple-converted-space">    </span>if (d2 &lt; 10 * 10) near = true;</p>
+<p class="p1"><span class="Apple-converted-space">  </span>}</p>
+<p class="p1"><span class="Apple-converted-space">  </span>if (near &amp;&amp; invuln &lt;= 0) {</p>
+<p class="p1"><span class="Apple-converted-space">    </span>proxAcc += 20 * combo * dt;</p>
+<p class="p1"><span class="Apple-converted-space">    </span>if (proxAcc &gt;= 1) { const n = Math.floor(proxAcc); score += n; proxAcc -= n; }</p>
+<p class="p1"><span class="Apple-converted-space">  </span>}</p>
+<p class="p1"><span class="Apple-converted-space">  </span>$('banner').classList.toggle('show', near &amp;&amp; invuln &lt;= 0);</p>
+<p class="p1">}</p>
+<p class="p2"><br></p>
+<p class="p1">const look = new THREE.Vector3(), want = new THREE.Vector3();</p>
+<p class="p1">function updateCamera(dt) {</p>
+<p class="p1"><span class="Apple-converted-space">  </span>want.set(pos.x + Math.sin(yaw) * 26, pos.y + 8 - pitchA * 7, pos.z + Math.cos(yaw) * 26);</p>
+<p class="p1"><span class="Apple-converted-space">  </span>camPos.lerp(want, 1 - Math.exp(-dt * 6.5));</p>
+<p class="p1"><span class="Apple-converted-space">  </span>camera.position.copy(camPos);</p>
+<p class="p1"><span class="Apple-converted-space">  </span>if (shake &gt; 0) {</p>
+<p class="p1"><span class="Apple-converted-space">    </span>shake -= dt;</p>
+<p class="p1"><span class="Apple-converted-space">    </span>camera.position.x += (Math.random() - 0.5) * shake * 5;</p>
+<p class="p1"><span class="Apple-converted-space">    </span>camera.position.y += (Math.random() - 0.5) * shake * 5;</p>
+<p class="p1"><span class="Apple-converted-space">  </span>}</p>
+<p class="p1"><span class="Apple-converted-space">  </span>const roll = bank * 0.5;<span class="Apple-converted-space">                                  </span>// the horizon leans with the plane</p>
+<p class="p1"><span class="Apple-converted-space">  </span>camera.up.set(Math.cos(yaw) * Math.sin(roll), Math.cos(roll), -Math.sin(yaw) * Math.sin(roll));</p>
+<p class="p1"><span class="Apple-converted-space">  </span>look.copy(pos).addScaledVector(fwd, 16); look.y += 2.5;</p>
+<p class="p1"><span class="Apple-converted-space">  </span>camera.lookAt(look);</p>
+<p class="p1"><span class="Apple-converted-space">  </span>sky.position.copy(camera.position);</p>
+<p class="p1"><span class="Apple-converted-space">  </span>mountains.position.set(pos.x, 0, pos.z);</p>
+<p class="p1"><span class="Apple-converted-space">  </span>ground.position.set(pos.x, 0, pos.z);</p>
+<p class="p1">}</p>
+<p class="p2"><br></p>
+<p class="p1">/* =====================================================================</p>
+<p class="p1"><span class="Apple-converted-space">   </span>5. HUD, SOUND, LOOP</p>
+<p class="p1"><span class="Apple-converted-space">   </span>===================================================================== */</p>
+<p class="p1">const hudCache = {};</p>
+<p class="p1">function setText(id, v) { if (hudCache[id] !== v) { hudCache[id] = v; $(id).textContent = v; } }</p>
+<p class="p2"><br></p>
+<p class="p1">const v3 = new THREE.Vector3();</p>
+<p class="p1">function updateHud() {</p>
+<p class="p1"><span class="Apple-converted-space">  </span>setText('score', String(Math.round(score)));</p>
+<p class="p1"><span class="Apple-converted-space">  </span>setText('time', timeLeft.toFixed(1));</p>
+<p class="p1"><span class="Apple-converted-space">  </span>$('time').classList.toggle('low', timeLeft &lt; 10 &amp;&amp; state === 'playing');</p>
+<p class="p1"><span class="Apple-converted-space">  </span>setText('rings', ringsGot + '/' + TOTAL);</p>
+<p class="p1"><span class="Apple-converted-space">  </span>setText('combo', 'x' + combo);</p>
+<p class="p1"><span class="Apple-converted-space">  </span>setText('lives', '♥'.repeat(Math.max(lives, 0)) || '–');</p>
+<p class="p1"><span class="Apple-converted-space">  </span>setText('tSpd', String(Math.round(speed * 4)));</p>
+<p class="p1"><span class="Apple-converted-space">  </span>setText('tAlt', String(Math.round(pos.y)));</p>
+<p class="p1"><span class="Apple-converted-space">  </span>setText('tRoll', Math.round(bank * 57.3) + '°');</p>
+<p class="p1"><span class="Apple-converted-space">  </span>setText('tPitch', Math.round(pitchA * 57.3) + '°');</p>
+<p class="p1"><span class="Apple-converted-space">  </span>setText('source', sensorLive() ? 'ESP32 TILT' : 'KEYBOARD');</p>
+<p class="p1"><span class="Apple-converted-space">  </span>$('padDot').style.transform = 'translate(' + (input.roll * 40).toFixed(1) + 'px,' + (-input.pitch * 40).toFixed(1) + 'px)';</p>
+<p class="p2"><br></p>
+<p class="p1"><span class="Apple-converted-space">  </span>/* arrow that points at the next ring when it is off screen */</p>
+<p class="p1"><span class="Apple-converted-space">  </span>const arrow = $('arrow'), r = course[ringIdx];</p>
+<p class="p1"><span class="Apple-converted-space">  </span>if (state !== 'playing' || !r) { arrow.hidden = true; return; }</p>
+<p class="p1"><span class="Apple-converted-space">  </span>v3.set(r.x, r.y, r.z).applyMatrix4(camera.matrixWorldInverse);</p>
+<p class="p1"><span class="Apple-converted-space">  </span>const behind = v3.z &gt; 0;</p>
+<p class="p1"><span class="Apple-converted-space">  </span>v3.applyMatrix4(camera.projectionMatrix);</p>
+<p class="p1"><span class="Apple-converted-space">  </span>let x = v3.x, y = v3.y;</p>
+<p class="p1"><span class="Apple-converted-space">  </span>if (behind) { x = -x; y = -y; }</p>
+<p class="p1"><span class="Apple-converted-space">  </span>if (!behind &amp;&amp; Math.abs(x) &lt; 0.9 &amp;&amp; Math.abs(y) &lt; 0.86) { arrow.hidden = true; return; }</p>
+<p class="p1"><span class="Apple-converted-space">  </span>const w = innerWidth, h = innerHeight;</p>
+<p class="p1"><span class="Apple-converted-space">  </span>const ang = Math.atan2(-y * h, x * w), rad = Math.min(w, h) * 0.36;</p>
+<p class="p1"><span class="Apple-converted-space">  </span>arrow.hidden = false;</p>
+<p class="p1"><span class="Apple-converted-space">  </span>arrow.style.transform = 'translate(' + (w / 2 + Math.cos(ang) * rad) + 'px,' + (h / 2 + Math.sin(ang) * rad) + 'px) rotate(' + (ang + Math.PI / 2) + 'rad)';</p>
+<p class="p1">}</p>
+<p class="p2"><br></p>
+<p class="p1">let toastTimer = 0;</p>
+<p class="p1">function toast(msg, ms) {</p>
+<p class="p1"><span class="Apple-converted-space">  </span>const t = $('toast'); t.textContent = msg; t.classList.add('show');</p>
+<p class="p1"><span class="Apple-converted-space">  </span>clearTimeout(toastTimer); toastTimer = setTimeout(() =&gt; t.classList.remove('show'), ms || 2200);</p>
+<p class="p1">}</p>
+<p class="p1">function pop(text, miss) {</p>
+<p class="p1"><span class="Apple-converted-space">  </span>const d = document.createElement('div');</p>
+<p class="p1"><span class="Apple-converted-space">  </span>d.className = 'pop' + (miss ? ' miss' : ''); d.textContent = text;</p>
+<p class="p1"><span class="Apple-converted-space">  </span>d.addEventListener('animationend', () =&gt; d.remove());</p>
+<p class="p1"><span class="Apple-converted-space">  </span>document.body.appendChild(d);</p>
+<p class="p1">}</p>
+<p class="p1">function flash(strength, color) {</p>
+<p class="p1"><span class="Apple-converted-space">  </span>const f = $('flash');</p>
+<p class="p1"><span class="Apple-converted-space">  </span>f.style.transition = 'none'; f.style.background = color || '#fff'; f.style.opacity = strength;</p>
+<p class="p1"><span class="Apple-converted-space">  </span>requestAnimationFrame(() =&gt; { f.style.transition = 'opacity .5s'; f.style.opacity = 0; });</p>
+<p class="p1">}</p>
+<p class="p2"><br></p>
+<p class="p1">/* sound: a small synth, no audio files */</p>
+<p class="p1">let actx = null, engGain = null, engOsc = null, audioOn = true;</p>
+<p class="p1">function initAudio() {</p>
+<p class="p1"><span class="Apple-converted-space">  </span>if (actx) { if (actx.state === 'suspended') actx.resume(); return; }</p>
+<p class="p1"><span class="Apple-converted-space">  </span>try {</p>
+<p class="p1"><span class="Apple-converted-space">    </span>actx = new (window.AudioContext || window.webkitAudioContext)();</p>
+<p class="p1"><span class="Apple-converted-space">    </span>engOsc = actx.createOscillator(); engOsc.type = 'sawtooth'; engOsc.frequency.value = 80;</p>
+<p class="p1"><span class="Apple-converted-space">    </span>const lp = actx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 380;</p>
+<p class="p1"><span class="Apple-converted-space">    </span>engGain = actx.createGain(); engGain.gain.value = 0;</p>
+<p class="p1"><span class="Apple-converted-space">    </span>engOsc.connect(lp); lp.connect(engGain); engGain.connect(actx.destination);</p>
+<p class="p1"><span class="Apple-converted-space">    </span>engOsc.start();</p>
+<p class="p1"><span class="Apple-converted-space">  </span>} catch (e) { actx = null; }</p>
+<p class="p1">}</p>
+<p class="p1">function blip(freq, dur, vol, delay) {</p>
+<p class="p1"><span class="Apple-converted-space">  </span>if (!actx || !audioOn) return;</p>
+<p class="p1"><span class="Apple-converted-space">  </span>const t = actx.currentTime + (delay || 0);</p>
+<p class="p1"><span class="Apple-converted-space">  </span>const o = actx.createOscillator(), g = actx.createGain();</p>
+<p class="p1"><span class="Apple-converted-space">  </span>o.type = 'triangle'; o.frequency.value = freq;</p>
+<p class="p1"><span class="Apple-converted-space">  </span>g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);</p>
+<p class="p1"><span class="Apple-converted-space">  </span>o.connect(g); g.connect(actx.destination); o.start(t); o.stop(t + dur + 0.02);</p>
+<p class="p1">}</p>
+<p class="p1">function noise(dur, vol) {</p>
+<p class="p1"><span class="Apple-converted-space">  </span>if (!actx || !audioOn) return;</p>
+<p class="p1"><span class="Apple-converted-space">  </span>const n = Math.floor(actx.sampleRate * dur), buf = actx.createBuffer(1, n, actx.sampleRate), d = buf.getChannelData(0);</p>
+<p class="p1"><span class="Apple-converted-space">  </span>for (let i = 0; i &lt; n; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / n);</p>
+<p class="p1"><span class="Apple-converted-space">  </span>const s = actx.createBufferSource(), g = actx.createGain();</p>
+<p class="p1"><span class="Apple-converted-space">  </span>s.buffer = buf; g.gain.value = vol; s.connect(g); g.connect(actx.destination); s.start();</p>
+<p class="p1">}</p>
+<p class="p1">function toggleAudio() {</p>
+<p class="p1"><span class="Apple-converted-space">  </span>audioOn = !audioOn; initAudio();</p>
+<p class="p1"><span class="Apple-converted-space">  </span>$('btnAudio').textContent = audioOn ? 'Audio on' : 'Audio off';</p>
+<p class="p1">}</p>
+<p class="p2"><br></p>
+<p class="p1">function resize() {</p>
+<p class="p1"><span class="Apple-converted-space">  </span>renderer.setSize(innerWidth, innerHeight, false);</p>
+<p class="p1"><span class="Apple-converted-space">  </span>camera.aspect = innerWidth / innerHeight;</p>
+<p class="p1"><span class="Apple-converted-space">  </span>camera.updateProjectionMatrix();</p>
+<p class="p1">}</p>
+<p class="p1">addEventListener('resize', resize);</p>
+<p class="p1">resize();</p>
+<p class="p2"><br></p>
+<p class="p1">let lastT = performance.now();</p>
+<p class="p1">function frame(now) {</p>
+<p class="p1"><span class="Apple-converted-space">  </span>requestAnimationFrame(frame);</p>
+<p class="p1"><span class="Apple-converted-space">  </span>const dt = Math.min((now - lastT) / 1000, 0.05);</p>
+<p class="p1"><span class="Apple-converted-space">  </span>lastT = now;</p>
+<p class="p2"><br></p>
+<p class="p1"><span class="Apple-converted-space">  </span>updateInput(dt);</p>
+<p class="p1"><span class="Apple-converted-space">  </span>if (!paused) {</p>
+<p class="p1"><span class="Apple-converted-space">    </span>clock += dt;</p>
+<p class="p1"><span class="Apple-converted-space">    </span>updateFlight(dt);</p>
+<p class="p1"><span class="Apple-converted-space">    </span>if (state === 'playing') updateRules(dt);</p>
+<p class="p1"><span class="Apple-converted-space">    </span>buildCity(Math.floor(pos.x / CELL), Math.floor(pos.z / CELL));</p>
+<p class="p1"><span class="Apple-converted-space">    </span>updateCamera(dt);</p>
+<p class="p2"><br></p>
+<p class="p1"><span class="Apple-converted-space">    </span>plane.visible = !(state === 'playing' &amp;&amp; invuln &gt; 0 &amp;&amp; Math.floor(clock * 12) % 2 === 0);</p>
+<p class="p1"><span class="Apple-converted-space">    </span>if (ringMeshes[0].visible) ringMeshes[0].scale.setScalar(1 + Math.sin(clock * 6) * 0.05);</p>
+<p class="p1"><span class="Apple-converted-space">    </span>if (boomT &lt; 1) {</p>
+<p class="p1"><span class="Apple-converted-space">      </span>boomT += dt * 2;</p>
+<p class="p1"><span class="Apple-converted-space">      </span>boom.scale.setScalar(4 + boomT * 26); boom.material.opacity = Math.max(0, 0.9 * (1 - boomT));</p>
+<p class="p1"><span class="Apple-converted-space">      </span>if (boomT &gt;= 1) boom.visible = false;</p>
+<p class="p1"><span class="Apple-converted-space">    </span>}</p>
+<p class="p1"><span class="Apple-converted-space">  </span>}</p>
+<p class="p1"><span class="Apple-converted-space">  </span>if (engGain) {</p>
+<p class="p1"><span class="Apple-converted-space">    </span>const on = audioOn &amp;&amp; state === 'playing' &amp;&amp; !paused;</p>
+<p class="p1"><span class="Apple-converted-space">    </span>engGain.gain.value += ((on ? 0.045 : 0) - engGain.gain.value) * 0.1;</p>
+<p class="p1"><span class="Apple-converted-space">    </span>engOsc.frequency.value = 62 + speed * 0.7 - pitchA * 22 + Math.abs(bank) * 8;</p>
+<p class="p1"><span class="Apple-converted-space">  </span>}</p>
+<p class="p1"><span class="Apple-converted-space">  </span>document.body.classList.toggle('clean', state === 'playing' &amp;&amp; !paused &amp;&amp; $('settings').hidden &amp;&amp; now - lastMouse &gt; 2500);</p>
+<p class="p1"><span class="Apple-converted-space">  </span>updateHud();</p>
+<p class="p1"><span class="Apple-converted-space">  </span>renderer.render(scene, camera);</p>
+<p class="p1">}</p>
+<p class="p2"><br></p>
+<p class="p1">/* ---------- buttons ---------- */</p>
+<p class="p1">$('btnConnect').onclick = connect;</p>
+<p class="p1">$('menuConnect').onclick = () =&gt; { if (!connected) connect(); };</p>
+<p class="p1">$('menuStart').onclick = () =&gt; startGame(false);</p>
+<p class="p1">$('overStart').onclick = () =&gt; startGame(false);</p>
+<p class="p1">$('btnFull').onclick = toggleFull;</p>
+<p class="p1">$('btnAudio').onclick = toggleAudio;</p>
+<p class="p1">$('btnCenter').onclick = () =&gt; recentre(false);</p>
+<p class="p1">$('btnSettings').onclick = () =&gt; {</p>
+<p class="p1"><span class="Apple-converted-space">  </span>const s = $('settings'); s.hidden = !s.hidden;</p>
+<p class="p1"><span class="Apple-converted-space">  </span>$('btnSettings').setAttribute('aria-expanded', String(!s.hidden));</p>
+<p class="p1">};</p>
+<p class="p1">const bind = (id, key) =&gt; { const el = $(id); el.checked = cfg[key]; el.onchange = () =&gt; { cfg[key] = el.checked; saveCfg(); }; };</p>
+<p class="p1">bind('optSwap', 'swap'); bind('optInvRoll', 'invRoll'); bind('optInvPitch', 'invPitch');</p>
+<p class="p1">const range = $('optRange');</p>
+<p class="p1">range.value = cfg.range; $('rangeVal').textContent = cfg.range + '°';</p>
+<p class="p1">range.oninput = () =&gt; { cfg.range = +range.value; $('rangeVal').textContent = cfg.range + '°'; saveCfg(); };</p>
+<p class="p1">const spd = $('optSpeed');</p>
+<p class="p1">spd.value = Math.round(cfg.speed * 100); $('speedVal').textContent = spd.value + '%';</p>
+<p class="p1">spd.oninput = () =&gt; { cfg.speed = +spd.value / 100; $('speedVal').textContent = spd.value + '%'; saveCfg(); };</p>
+<p class="p1">const clm = $('optClimb');</p>
+<p class="p1">clm.value = Math.round(cfg.climb * 100); $('climbVal').textContent = clm.value + '%';</p>
+<p class="p1">clm.oninput = () =&gt; { cfg.climb = +clm.value / 100; $('climbVal').textContent = clm.value + '%'; saveCfg(); };</p>
+<p class="p1">document.querySelectorAll('button').forEach((b) =&gt; {</p>
+<p class="p1"><span class="Apple-converted-space">  </span>// a clicked button must not keep focus, or the next Enter / Space would press it again instead of starting the flight</p>
+<p class="p1"><span class="Apple-converted-space">  </span>b.addEventListener('click', () =&gt; b.blur());</p>
+<p class="p1"><span class="Apple-converted-space">  </span>b.addEventListener('keydown', (e) =&gt; { if (e.code === 'Space' || e.code === 'Enter') e.stopPropagation(); });</p>
+<p class="p1">});</p>
+<p class="p2"><br></p>
+<p class="p1">buildCity(0, 0);</p>
+<p class="p1">requestAnimationFrame(frame);</p>
+<p class="p1">})();</p>
+<p class="p1">&lt;/script&gt;</p>
+<p class="p1">&lt;/body&gt;</p>
+<p class="p1">&lt;/html&gt;</p>
+</body>
+</html>
