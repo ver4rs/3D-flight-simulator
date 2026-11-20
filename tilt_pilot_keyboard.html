@@ -404,7 +404,7 @@ const VIEW = 8;            // blocks drawn in every direction
 const FOG_NEAR = 260, FOG_FAR = 780;
 
 const renderer = new THREE.WebGLRenderer({ canvas: $('c'), antialias: true });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+const MAX_PIXELS = 1920 * 1080;   // render at most Full HD; bigger windows are upscaled (see resize())
 const scene = new THREE.Scene();
 const FOG = new THREE.Color(0xf0a590);
 scene.fog = new THREE.Fog(FOG, FOG_NEAR, FOG_FAR);
@@ -1001,6 +1001,8 @@ function toggleAudio() {
 }
 
 function resize() {
+  const fullHd = Math.sqrt(MAX_PIXELS / (innerWidth * innerHeight));
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2, fullHd));
   renderer.setSize(innerWidth, innerHeight, false);
   camera.aspect = innerWidth / innerHeight;
   camera.updateProjectionMatrix();
