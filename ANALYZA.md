@@ -226,7 +226,8 @@ Ak sa three.js nenačíta, zobrazí sa `#fatal`.
    - Keď ESP32 posiela dáta, má prednosť pred klávesnicou a virtuálna doska nič neposiela.
    - Web Serial ovládanie zostalo zachované.
 5. **UI**
-   - Panel nápovedy vpravo dole; skryje a zobrazí ho kláves **H**, počas letu je priehľadnejší.
+   - Panel nápovedy vpravo dole je predvolene **skrytý**, zobrazí a skryje ho kláves **H**. Počas letu je priehľadnejší.
+- Tlačidlo **Connect ESP32** je presunuté do panelu **Settings**. V lište a v menu nie je, lebo hra sa ovláda klávesnicou. Kód Web Serial zostal.
    - Štítok zdroja ukazuje `KEYBOARD · VIRTUAL MPU6050` alebo `ESP32 TILT`.
    - Upravený text v menu a titulok stránky.
 
@@ -255,6 +256,17 @@ Poznámky:
 - `tilt_pilot_keyboard.html` ju načítava lokálne. Chybová hláška `#fatal` teraz upozorní, ak súbor chýba.
 - Overené v Chrome so zablokovanými externými adresami cez `http://localhost` aj `file://`: three.js sa načíta (verzia 128) a hra sa vykreslí.
 - `tilt_pilot_original.html` zostáva verné pôvodnej hre, a preto stále načítava three.js z CDN.
+
+### Kiosk režim (vždy celá obrazovka)
+
+- Prehliadač stránke nedovolí prepnúť sa na celú obrazovku sama, vždy na to treba klik alebo klávesu.
+- Preto sú pripravené spúšťače, ktoré otvoria Chrome v **kiosk režime**: celá obrazovka od štartu, bez lišty a kariet.
+  - **macOS:** `start_kiosk.command` (dvojklik). Ukončenie: Cmd+Q.
+  - **Windows** (napr. tablet iiyama): `start_kiosk.bat` (dvojklik). Ukončenie: Alt+F4.
+- Kiosk používa vlastný profil Chrome (`TiltPilotKiosk`):
+  - funguje, aj keď je Chrome už otvorený,
+  - nastavenia hry (kvalita, vyhladzovanie…) sú v ňom oddelené od bežného Chrome.
+- Zvuk sa v kiosku spustí bez kliknutia (`--autoplay-policy=no-user-gesture-required`).
 
 ### Ovládanie
 

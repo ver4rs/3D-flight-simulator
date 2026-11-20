@@ -156,7 +156,6 @@
 </div>
 
 <div id="tools">
-  <button id="btnConnect"><i class="dot" id="connDot"></i><span id="connText">Connect</span></button>
   <button id="btnFull">Full screen</button>
   <button id="btnAudio">Audio on</button>
   <button id="btnSettings" aria-expanded="false">Settings</button>
@@ -182,6 +181,7 @@
       <option value="native">Native (sharpest)</option>
     </select></label>
   <label><input type="checkbox" id="optSmooth"> Smooth edges (antialiasing, slower)</label>
+  <button id="btnConnect"><i class="dot" id="connDot"></i><span id="connText">Connect ESP32</span></button>
   <button id="btnCenter">Re-centre (hold level, press C)</button>
   <p class="note">Tilt the board and watch the dot. It should go right when you tilt right and up when you raise the nose. If not, use the switches above.</p>
 </div>
@@ -193,7 +193,7 @@
   <div><span>PITCH</span><b id="tPitch">0°</b></div>
 </div>
 <div id="source">KEYBOARD</div>
-<div id="help">
+<div id="help" hidden>
   <h2>CONTROLS</h2>
   <div><span>Bank left / right</span><span><kbd>←</kbd> <kbd>→</kbd> · <kbd>A</kbd> <kbd>D</kbd></span></div>
   <div><span>Nose up / down</span><span><kbd>↑</kbd> <kbd>↓</kbd> · <kbd>W</kbd> <kbd>S</kbd></span></div>
@@ -213,7 +213,6 @@
     <h1>TILT <span>PILOT</span></h1>
     <p>Hold the board like a paper plane. Tilt it to bank, raise or drop the nose to climb or dive, and thread 30 rings through the city before the clock runs out.</p>
     <div class="row">
-      <button class="big" id="menuConnect">Connect controller</button>
       <button class="big primary" id="menuStart">Start flight</button>
     </div>
     <div class="hint">
@@ -275,7 +274,7 @@ async function connect() {
     readLoop();
   } catch (e) {
     if (e && e.name === 'NotFoundError') return;            // picker was cancelled
-    setConn('err', 'Connect');
+    setConn('err', 'Connect ESP32');
     toast('Could not open the port. Close the Arduino Serial Monitor (it locks the port) and try again.', 6000);
   }
 }
@@ -305,7 +304,7 @@ async function readLoop() {
   try { await port.close(); } catch (e) {}
   const lost = wantOpen;
   connected = false; wantOpen = false; port = null;
-  setConn(lost ? 'err' : '', 'Connect');
+  setConn(lost ? 'err' : '', 'Connect ESP32');
   if (lost) toast('Controller disconnected.');
 }
 
@@ -360,7 +359,6 @@ setInterval(() => {           // packets per second, for the status pill
 function setConn(cls, text) {
   $('connDot').className = 'dot ' + cls;
   $('connText').textContent = text;
-  $('menuConnect').textContent = connected ? 'Controller connected ✓' : 'Connect controller';
 }
 
 /* keyboard -> virtual MPU6050 (Adapter): the keys tilt an imaginary board and its angles are fed
@@ -1059,7 +1057,6 @@ function frame(now) {
 
 /* ---------- buttons ---------- */
 $('btnConnect').onclick = connect;
-$('menuConnect').onclick = () => { if (!connected) connect(); };
 $('menuStart').onclick = () => startGame(false);
 $('overStart').onclick = () => startGame(false);
 $('btnFull').onclick = toggleFull;
