@@ -1023,9 +1023,13 @@ function resize() {
 addEventListener('resize', resize);
 resize();
 
-let lastT = performance.now();
+let lastT = performance.now(), skipFrame = false;
 function frame(now) {
   requestAnimationFrame(frame);
+  if (state !== 'playing') {                                // menu / game-over backdrop: draw every other frame only
+    skipFrame = !skipFrame;
+    if (skipFrame) return;
+  }
   const dt = Math.min((now - lastT) / 1000, 0.05);
   lastT = now;
 

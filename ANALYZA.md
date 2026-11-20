@@ -257,6 +257,12 @@ Poznámky:
 - Overené v Chrome so zablokovanými externými adresami cez `http://localhost` aj `file://`: three.js sa načíta (verzia 128) a hra sa vykreslí.
 - `tilt_pilot_original.html` zostáva verné pôvodnej hre, a preto stále načítava three.js z CDN.
 
+### Pozadie menu pri polovičnej rýchlosti
+
+- V menu a na obrazovke Game over sa 3D svet kreslí iba **každý druhý snímok** (pri 60 Hz displeji 30 snímok/s).
+- Počas hry sa kreslí každý snímok.
+- Polovica práce grafickej karty v čase, keď sa nehrá.
+
 ### Kiosk režim (vždy celá obrazovka)
 
 - Prehliadač stránke nedovolí prepnúť sa na celú obrazovku sama, vždy na to treba klik alebo klávesu.
