@@ -327,3 +327,74 @@ Rýchlosť letu, silu stúpania a rozsah náklonu možno meniť v paneli **Setti
 - Po pustení sa plynule vrátil na 0°.
 - W zdvihne nos. Medzerník vycentruje. H skryje nápovedu.
 - V konzole nie sú chyby hry. Objavili sa iba upozornenia prehliadača, že zvuk a celá obrazovka potrebujú skutočné gesto používateľa; pri hraní sa neobjavia.
+
+---
+
+## Voľný let nad Liptovským Mikulášom (`tilt_pilot_liptov.html`)
+
+Druhá kópia hry, v ktorej lietadlo letí nad skutočným mestom. Nemá kruhy, skóre, čas ani životy, je to len voľný let.
+
+### Dáta
+
+| Dáta | Zdroj | Rozlíšenie |
+|---|---|---|
+| Ortofoto | ZBGIS ortofoto WMS (`zbgisws.skgeodesy.sk/zbgis_ortofoto_wms`) | 4096 × 4096 px na 6 × 6 km, ~1,5 m/px |
+| Terén | DMR 5.0 z lidaru, INSPIRE WCS (`inspirews.skgeodesy.sk/geoserver/el/ows`) | mriežka 512 × 512, ~12 m |
+| Budovy | OpenStreetMap cez Overpass API | 10 969 pôdorysov |
+
+- **Územie:** štvorec 6 × 6 km so stredom v centre mesta (49,083° N, 19,612° E), v súradniciach ETRS89 / UTM 34N (EPSG:3046). 1 jednotka v hre = 1 meter.
+- **Výšky:** WCS vracia výšky nad elipsoidom. Skript ich prepočíta na nadmorské výšky (Bpv) podľa bodových dotazov na službu ZBGIS LLS_DMR5. Rozdiel je ~42,5 m, počíta sa ako medián z 3 bodov. Centrum mesta tak vychádza na 575,8 m n. m. (oficiálne 575,5 m).
+- **Výška budov:** v OSM má zadanú výšku alebo počet podlaží len ~8 % budov. Ostatné majú výšku odhadnutú podľa typu (`HEIGHT_BY_TYPE` v skripte).
+- **Zladenie vrstiev** som overil porovnaním tieňovaného reliéfu s ortofotom: Váh, diaľnica D1 aj kopce sedia.
+
+### Príprava dát
+
+```
+/usr/bin/python3 tools/fetch_liptov_data.py            # stiahne všetko (~1–2 min)
+/usr/bin/python3 tools/fetch_liptov_data.py --bundle-only
+```
+Druhý príkaz len znova zabalí `data.js` zo stiahnutých súborov.
+
+- Skript používa iba štandardnú knižnicu Pythonu.
+- Overpass v systémovom Pythone na macOS zlyhá na starom LibreSSL, preto skript automaticky prepne na `curl`.
+- Voľby `--size`, `--ortho` a `--grid` menia veľkosť územia a rozlíšenie.
+- Výsledok sa uloží do `data/liptov/`:
+  - `data.js` (9,8 MB) obsahuje všetko pre hru: meta údaje, terén v base64, ortofoto ako data URL a budovy. Načíta sa obyčajnou značkou `<script>`, preto hra funguje aj priamo zo súboru (`file://`). Chrome tam inak blokuje `fetch()` aj textúry z disku.
+  - `meta.json` sú údaje o území.
+  - Surové súbory (`ortho.jpg`, `terrain.bin`, `buildings.json`) git ignoruje.
+
+### Hra
+
+- **Svet:**
+  - terén z DMR 5.0 s ortofotom ako textúrou,
+  - budovy vytiahnuté z pôdorysov OSM do výšky a zlúčené do jedného objektu,
+  - obloha s dennými farbami,
+  - plochá krajina okolo mapy, ktorá sa stráca v hmle (hmla 1,8–5,2 km).
+- **Menu:** autopilot krúži nad mestom vo výške 820 m n. m., polomer 1,3 km. Kreslí sa každý druhý snímok.
+- **Let:**
+  - Take off (Enter, Medzerník alebo BOOT) prevezme lietadlo priamo z autopilota.
+  - **Esc** vráti hru do menu a autopilot sa vráti na kruh.
+  - Zem lietadlo zastaví, ale nespôsobí náraz.
+  - Budovami sa dá preletieť.
+  - Pri okraji mapy (350 m pred koncom) hra lietadlo otočí späť a ukáže hlásenie.
+- **HUD:** zemepisná šírka a dĺžka (približne, z posunu od stredu), výška nad terénom, rýchlosť v km/h a nadmorská výška.
+- **Prevzaté z klávesnicovej verzie bez zmeny:** ovládanie (virtuálna doska, Web Serial v Settings), Settings (kvalita, vyhladzovanie), poradie kreslenia.
+- **Spustenie:** dvojklik na súbor, alebo http://localhost:8000/tilt_pilot_liptov.html.
+
+### Licencia a zdroj
+
+- V hre je dole zobrazené: „Ortofoto © GKÚ Bratislava, NLC · DMR 5.0 © ÚGKK SR (CC BY 4.0) · Budovy © OpenStreetMap contributors (ODbL)“.
+- **Pozor pred zverejnením na webe:**
+  - Služby ÚGKK uvádzajú licenciu CC BY 4.0.
+  - Staršie licenčné podmienky ortofota (PDF z roku 2018) však zakazujú šíriť dáta v pôvodnej podobe.
+  - `data.js` obsahuje ortofoto, preto to treba pred nahraním na webhosting overiť na ÚGKK. Alternatívou je načítavať ortofoto priamo zo služby ZBGIS.
+
+### Overenie
+
+- Hru som spustil v Chrome bez okna, zo súboru (`file://`). V konzole nie sú chyby.
+- Autopilot krúži vo výške 820 m n. m., teda 235 m nad terénom.
+- Take off a šípka dole spustia klesanie (766 m n. m., 182 m nad terénom).
+- HUD ukazuje 49,08° N, 19,63° E.
+- Snímka zobrazuje mesto, ulice, budovy a kopce na severe.
+- Kreslenie na procesore (SwiftShader) trvá niekoľko sekúnd na snímok, takže výkon treba overiť v reálnom Chrome.
+

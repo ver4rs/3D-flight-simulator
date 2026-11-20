@@ -1,0 +1,824 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tilt Pilot · Liptovský Mikuláš</title>
+<style>
+  :root {
+    --panel: rgba(12, 15, 34, .74);
+    --line: rgba(255, 255, 255, .14);
+    --text: #f6f2ea;
+    --dim: #a3a9c4;
+    --gold: #ffc23d;
+    --hot: #ff4466;
+    --mint: #3ddc97;
+    --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  html, body {
+    margin: 0; height: 100%; overflow: hidden;
+    background: #23309c; color: var(--text);
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    -webkit-user-select: none; user-select: none;
+  }
+  canvas#c { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+
+  /* ---------- top stats ---------- */
+  #stats {
+    position: fixed; top: 16px; left: 50%; transform: translateX(-50%);
+    display: flex; background: var(--panel); border: 1px solid var(--line);
+    border-radius: 12px; backdrop-filter: blur(8px); overflow: hidden;
+  }
+  .stat { padding: 8px 20px 9px; text-align: center; border-left: 1px solid var(--line); min-width: 84px; }
+  .stat:first-child { border-left: 0; }
+  .stat small { display: block; font-size: 10px; letter-spacing: .14em; color: var(--dim); font-weight: 600; }
+  .stat b { font-family: var(--mono); font-size: 21px; font-variant-numeric: tabular-nums; line-height: 1.25; }
+  /* on narrower windows the stats slide left so the buttons on the right never cover them */
+  @media (max-width: 1420px) { #stats { left: 16px; transform: none; } }
+  #score { color: var(--gold); }
+  #lives { color: var(--hot); letter-spacing: 2px; }
+  #time.low { color: var(--hot); }
+
+  /* ---------- top-right buttons ---------- */
+  #tools { position: fixed; top: 16px; right: 16px; display: flex; gap: 8px; z-index: 10; transition: opacity .35s; }
+  /* while flying with the mouse untouched: no buttons, no cursor, just the game */
+  body.clean { cursor: none; }
+  body.clean #tools { opacity: 0; pointer-events: none; }  /* stays clickable above the menu */
+  button {
+    font: inherit; color: var(--text); cursor: pointer;
+    background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
+    padding: 9px 14px; font-size: 13px; font-weight: 600; backdrop-filter: blur(8px);
+  }
+  button:hover { border-color: rgba(255, 255, 255, .4); }
+  button:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+  .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #6b7090; margin-right: 8px; vertical-align: 1px; }
+  .dot.on { background: var(--mint); box-shadow: 0 0 10px var(--mint); }
+  .dot.err { background: var(--hot); }
+
+  /* ---------- telemetry ---------- */
+  #telemetry {
+    position: fixed; left: 16px; bottom: 16px; display: flex; gap: 18px;
+    background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
+    padding: 8px 14px; font-family: var(--mono); font-size: 12px; backdrop-filter: blur(8px);
+    font-variant-numeric: tabular-nums;
+  }
+  #telemetry span { color: var(--dim); margin-right: 6px; }
+  #source { position: fixed; right: 16px; bottom: 16px; font-family: var(--mono); font-size: 11px;
+    letter-spacing: .1em; color: var(--dim); background: var(--panel); border: 1px solid var(--line);
+    border-radius: 10px; padding: 8px 12px; }
+  #help { position: fixed; right: 16px; bottom: 58px; background: var(--panel); border: 1px solid var(--line);
+    border-radius: 10px; padding: 10px 14px; font-size: 12px; color: #c3c8de; line-height: 1.9;
+    backdrop-filter: blur(8px); transition: opacity .35s; }
+  #help h2 { font-size: 10px; letter-spacing: .16em; color: var(--dim); margin: 0 0 2px; }
+  #help div { display: flex; justify-content: space-between; gap: 16px; }
+  body.clean #help { opacity: .55; }
+
+  /* ---------- banners ---------- */
+  #banner {
+    position: fixed; top: 92px; left: 50%; transform: translateX(-50%);
+    background: var(--hot); color: #fff; font-weight: 800; letter-spacing: .28em; font-size: 14px;
+    padding: 8px 20px 8px 24px; border-radius: 6px; box-shadow: 0 0 26px rgba(255, 68, 102, .7);
+    opacity: 0; transition: opacity .12s;
+  }
+  #banner.show { opacity: 1; }
+  #toast {
+    position: fixed; bottom: 64px; left: 50%; transform: translateX(-50%);
+    background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
+    padding: 10px 16px; font-size: 13px; opacity: 0; transition: opacity .25s; pointer-events: none;
+    max-width: 80vw; text-align: center;
+  }
+  #toast.show { opacity: 1; }
+  .pop {
+    position: fixed; left: 50%; top: 40%; transform: translate(-50%, 0);
+    font-family: var(--mono); font-weight: 800; font-size: 30px; color: var(--gold);
+    text-shadow: 0 2px 0 rgba(0, 0, 0, .45); pointer-events: none; animation: pop .9s ease-out forwards;
+  }
+  .pop.miss { color: #fff; opacity: .8; font-size: 20px; }
+  @keyframes pop { from { opacity: 1; transform: translate(-50%, 0) scale(.8); } to { opacity: 0; transform: translate(-50%, -90px) scale(1.15); } }
+  #flash { position: fixed; inset: 0; background: #fff; opacity: 0; pointer-events: none; }
+  #arrow {
+    position: fixed; left: 0; top: 0; width: 0; height: 0; pointer-events: none;
+    border-left: 13px solid transparent; border-right: 13px solid transparent; border-bottom: 24px solid var(--gold);
+    filter: drop-shadow(0 0 8px rgba(255, 194, 61, .9)); margin: -12px 0 0 -13px;
+  }
+
+  /* ---------- overlays ---------- */
+  .overlay {
+    position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
+    background: radial-gradient(ellipse at center, rgba(12, 15, 34, .62), rgba(12, 15, 34, .82));
+  }
+  .card { width: min(520px, 92vw); text-align: center; padding: 8px; }
+  .kicker { font-family: var(--mono); font-size: 12px; letter-spacing: .3em; color: var(--gold); }
+  h1 { font-size: clamp(44px, 9vw, 84px); line-height: .95; margin: 10px 0 16px; font-weight: 900; letter-spacing: -.02em; font-style: italic; }
+  h1 span { color: var(--gold); }
+  .card p { color: #d8dbea; font-size: 15px; line-height: 1.55; margin: 0 auto 22px; max-width: 420px; }
+  .row { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
+  .big { padding: 13px 22px; font-size: 15px; border-radius: 12px; }
+  .primary { background: var(--gold); color: #1a1405; border-color: var(--gold); }
+  .primary:hover { border-color: #fff; }
+  .hint { margin-top: 18px; font-size: 12.5px; color: #c3c8de; line-height: 1.9; }
+  kbd { font-family: var(--mono); font-size: 11px; background: rgba(255, 255, 255, .1); border: 1px solid var(--line); border-radius: 5px; padding: 1px 6px; }
+  .result { display: flex; justify-content: center; gap: 34px; margin: 6px 0 24px; }
+  .result div small { display: block; font-size: 10px; letter-spacing: .14em; color: var(--dim); font-weight: 600; }
+  .result div b { font-family: var(--mono); font-size: 30px; }
+
+  /* ---------- settings ---------- */
+  #settings {
+    position: fixed; top: 62px; right: 16px; width: 270px; background: var(--panel);
+    border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; backdrop-filter: blur(10px); font-size: 13px; z-index: 10;
+  }
+  #settings h2 { font-size: 11px; letter-spacing: .16em; color: var(--dim); margin: 0 0 10px; }
+  #settings label { display: flex; align-items: center; gap: 8px; padding: 4px 0; cursor: pointer; }
+  #settings input[type=range] { width: 100%; accent-color: var(--gold); }
+  #settings input[type=checkbox] { accent-color: var(--gold); width: 15px; height: 15px; }
+  #settings select { display: block; width: 100%; margin-top: 4px; font: inherit; color: var(--text); background: rgba(12, 15, 34, .9);
+    border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; cursor: pointer; }
+  #settings select:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+  #pad { position: relative; width: 96px; height: 96px; margin: 4px auto 10px; border: 1px solid var(--line); border-radius: 10px;
+    background: linear-gradient(var(--line), var(--line)) 50% 50% / 100% 1px no-repeat, linear-gradient(var(--line), var(--line)) 50% 50% / 1px 100% no-repeat; }
+  #padDot { position: absolute; left: 50%; top: 50%; width: 12px; height: 12px; margin: -6px; border-radius: 50%; background: var(--gold); box-shadow: 0 0 10px var(--gold); }
+  #settings .note { color: var(--dim); font-size: 11.5px; line-height: 1.5; margin: 8px 0 0; }
+  #settings button { width: 100%; margin-top: 10px; }
+  #fatal { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; padding: 30px; text-align: center; background: #0c0f22; font-size: 15px; line-height: 1.6; }
+  /* ---------- free flight additions ---------- */
+  .stat b.place { font-family: inherit; font-size: 15px; line-height: 1.75; }
+  #credit { position: fixed; left: 50%; bottom: 6px; transform: translateX(-50%); font-size: 10.5px; color: rgba(255, 255, 255, .78);
+    text-shadow: 0 1px 2px rgba(0, 0, 0, .7); white-space: nowrap; pointer-events: none; }
+  button[disabled] { opacity: .6; cursor: progress; }
+  #fatal code { font-family: var(--mono); }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+
+<div id="stats">
+  <div class="stat"><small>LOCATION</small><b class="place">Liptovský Mikuláš</b></div>
+  <div class="stat"><small>LAT</small><b id="lat">–</b></div>
+  <div class="stat"><small>LON</small><b id="lon">–</b></div>
+  <div class="stat"><small>ABOVE GROUND</small><b id="agl">–</b></div>
+</div>
+
+<div id="tools">
+  <button id="btnFull">Full screen</button>
+  <button id="btnAudio">Audio on</button>
+  <button id="btnSettings" aria-expanded="false">Settings</button>
+</div>
+
+<div id="settings" hidden>
+  <h2>CONTROLLER</h2>
+  <div id="pad"><i id="padDot"></i></div>
+  <label><input type="checkbox" id="optSwap"> Swap roll and pitch axes</label>
+  <label><input type="checkbox" id="optInvRoll"> Invert left / right</label>
+  <label><input type="checkbox" id="optInvPitch"> Invert up / down</label>
+  <label style="display:block; margin-top:6px">Tilt for full deflection: <b id="rangeVal">35°</b>
+    <input type="range" id="optRange" min="15" max="60" step="1" value="35"></label>
+  <label style="display:block; margin-top:6px">Flight speed: <b id="speedVal">120%</b>
+    <input type="range" id="optSpeed" min="80" max="180" step="5" value="120"></label>
+  <label style="display:block; margin-top:6px">Up / down strength: <b id="climbVal">150%</b>
+    <input type="range" id="optClimb" min="100" max="180" step="5" value="150"></label>
+  <label style="display:block; margin-top:6px">Render quality:
+    <select id="optQuality">
+      <option value="hd">HD 720p (fastest)</option>
+      <option value="fhd">Full HD 1080p (default)</option>
+      <option value="qhd">QHD 1440p</option>
+      <option value="native">Native (sharpest)</option>
+    </select></label>
+  <label><input type="checkbox" id="optSmooth"> Smooth edges (antialiasing, slower)</label>
+  <button id="btnConnect"><i class="dot" id="connDot"></i><span id="connText">Connect ESP32</span></button>
+  <button id="btnCenter">Re-centre (hold level, press C)</button>
+  <p class="note">Tilt the board and watch the dot. It should go right when you tilt right and up when you raise the nose. If not, use the switches above.</p>
+</div>
+
+<div id="telemetry">
+  <div><span>SPD</span><b id="tSpd">0</b></div>
+  <div><span>ALT</span><b id="tAlt">0</b></div>
+  <div><span>ROLL</span><b id="tRoll">0°</b></div>
+  <div><span>PITCH</span><b id="tPitch">0°</b></div>
+</div>
+<div id="source">KEYBOARD</div>
+<div id="help" hidden>
+  <h2>CONTROLS</h2>
+  <div><span>Bank left / right</span><span><kbd>←</kbd> <kbd>→</kbd> · <kbd>A</kbd> <kbd>D</kbd></span></div>
+  <div><span>Nose up / down</span><span><kbd>↑</kbd> <kbd>↓</kbd> · <kbd>W</kbd> <kbd>S</kbd></span></div>
+  <div><span>Take off · re-centre (BOOT)</span><span><kbd>Space</kbd> · <kbd>Enter</kbd></span></div>
+  <div><span>Back to menu</span><span><kbd>Esc</kbd></span></div>
+  <div><span>Pause · sound · full screen</span><span><kbd>P</kbd> <kbd>M</kbd> <kbd>F</kbd></span></div>
+  <div><span>Hide this help</span><span><kbd>H</kbd></span></div>
+</div>
+<div id="credit"></div>
+
+<div id="toast"></div>
+
+<div class="overlay" id="menu">
+  <div class="card">
+    <div class="kicker">LIPTOVSKÝ MIKULÁŠ · FREE FLIGHT</div>
+    <h1>TILT <span>PILOT</span></h1>
+    <p>Fly over the real town: lidar terrain, aerial photos and buildings of a 6 × 6 km area around the centre. No rings, no clock, just fly.</p>
+    <div class="row">
+      <button class="big primary" id="menuStart" disabled>Loading map…</button>
+    </div>
+    <div class="hint">
+      Take off with <kbd>Enter</kbd> or the <kbd>BOOT</kbd> button on the board.<br>
+      <kbd>←</kbd> <kbd>→</kbd> <kbd>↑</kbd> <kbd>↓</kbd> or <kbd>WASD</kbd> tilt a virtual board.<br>
+      <kbd>Esc</kbd> menu · <kbd>P</kbd> pause · <kbd>F</kbd> full screen · <kbd>H</kbd> help
+    </div>
+  </div>
+</div>
+
+<div id="fatal" hidden></div>
+
+<script src="vendor/three.r128.min.js"></script>
+<script src="data/liptov/data.js"></script>
+<script>
+(function () {
+'use strict';
+
+const $ = (id) => document.getElementById(id);
+if (!window.THREE || !window.LIPTOV_DATA) {
+  $('fatal').innerHTML = !window.THREE
+    ? 'The 3D library could not be loaded.<br>Make sure vendor/three.r128.min.js sits next to this page.'
+    : 'The map data could not be loaded.<br>Run <code>/usr/bin/python3 tools/fetch_liptov_data.py</code> to create data/liptov/data.js.';
+  $('fatal').hidden = false; return;
+}
+
+/* =====================================================================
+   1. CONTROLLER  (Web Serial  <-  ESP32 "T,roll,pitch" lines)
+   ===================================================================== */
+const cfg = { swap: true, invRoll: false, invPitch: false, range: 35, speed: 1.2, climb: 1.5, quality: 'fhd', smooth: false };   // swap: MPU6050 sits 90 degrees rotated on the breadboard
+try { Object.assign(cfg, JSON.parse(localStorage.getItem('tiltpilot.cfg2') || '{}')); } catch (e) {}
+const saveCfg = () => { try { localStorage.setItem('tiltpilot.cfg2', JSON.stringify(cfg)); } catch (e) {} };
+
+const sensor = { roll: 0, pitch: 0, zeroRoll: 0, zeroPitch: 0, lastT: -1e9, serialT: -1e9, count: 0, hz: 0, needZero: true };
+let port = null, reader = null, connected = false, wantOpen = false;
+
+async function connect() {
+  initAudio();
+  if (connected) { disconnect(); return; }
+  if (!('serial' in navigator)) {
+    toast('Web Serial is not available here. Open this page in Chrome or Edge on a computer.', 5000);
+    return;
+  }
+  try {
+    port = await navigator.serial.requestPort();
+    await port.open({ baudRate: 115200 });
+    // Keep the ESP32 out of reset / bootloader (DTR + RTS drive EN and IO0).
+    try { await port.setSignals({ dataTerminalReady: false, requestToSend: false }); } catch (e) {}
+    connected = true; wantOpen = true; sensor.needZero = true;
+    setConn('on', 'Waiting for data…');
+    readLoop();
+  } catch (e) {
+    if (e && e.name === 'NotFoundError') return;            // picker was cancelled
+    setConn('err', 'Connect ESP32');
+    toast('Could not open the port. Close the Arduino Serial Monitor (it locks the port) and try again.', 6000);
+  }
+}
+
+async function readLoop() {
+  const dec = new TextDecoder();
+  let buf = '';
+  try {
+    while (wantOpen && port.readable) {
+      reader = port.readable.getReader();
+      try {
+        for (;;) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buf += dec.decode(value, { stream: true });
+          let nl;
+          while ((nl = buf.indexOf('\n')) >= 0) {
+            onLine(buf.slice(0, nl).trim());
+            buf = buf.slice(nl + 1);
+          }
+          if (buf.length > 4000) buf = '';
+        }
+      } finally { reader.releaseLock(); reader = null; }
+      if (!wantOpen) break;
+    }
+  } catch (e) { /* cable pulled */ }
+  try { await port.close(); } catch (e) {}
+  const lost = wantOpen;
+  connected = false; wantOpen = false; port = null;
+  setConn(lost ? 'err' : '', 'Connect ESP32');
+  if (lost) toast('Controller disconnected.');
+}
+
+function disconnect() {
+  wantOpen = false;
+  if (reader) reader.cancel().catch(() => {});
+}
+
+function onLine(line, virtual) {
+  if (line.charCodeAt(0) === 84 && line.charCodeAt(1) === 44) {       // "T,"
+    const parts = line.split(',');
+    const r = parseFloat(parts[1]), p = parseFloat(parts[2]);
+    if (!isFinite(r) || !isFinite(p)) return;
+    sensor.roll = r; sensor.pitch = p;
+    sensor.lastT = performance.now(); sensor.count++;
+    if (!virtual) sensor.serialT = sensor.lastT;
+    if (sensor.needZero) { recentre(true); sensor.needZero = false; }
+  } else if (line === 'BTN') {
+    onAction(true);
+  } else if (line === 'READY') {
+    sensor.needZero = true;
+  } else if (line.startsWith('ERR,')) {
+    setConn('err', 'Sensor not found');
+    toast(line.slice(4), 4000);
+  }
+}
+
+function recentre(silent) {
+  sensor.zeroRoll = sensor.roll; sensor.zeroPitch = sensor.pitch;
+  if (!sensorLive()) virtualBoard.level();
+  if (!silent) toast('Centred. This pose is now straight and level.');
+}
+
+const sensorLive = () => connected && performance.now() - sensor.serialT < 400;   // real ESP32 data only
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const deadzone = (v) => Math.abs(v) < 1.5 ? 0 : v - Math.sign(v) * 1.5;
+
+function sensorInput(out) {
+  let r = sensor.roll - sensor.zeroRoll, p = sensor.pitch - sensor.zeroPitch;
+  if (cfg.swap) { const t = r; r = p; p = t; }
+  if (cfg.invRoll) r = -r;
+  if (cfg.invPitch) p = -p;
+  out.roll = clamp(deadzone(r) / cfg.range, -1, 1);
+  out.pitch = clamp(deadzone(p) / cfg.range, -1, 1);
+}
+
+setInterval(() => {           // packets per second, for the status pill
+  sensor.hz = sensor.count; sensor.count = 0;
+  if (connected && sensorLive()) setConn('on', 'ESP32 · ' + sensor.hz + ' Hz');
+}, 1000);
+
+function setConn(cls, text) {
+  $('connDot').className = 'dot ' + cls;
+  $('connText').textContent = text;
+}
+
+/* keyboard -> virtual MPU6050 (Adapter): the keys tilt an imaginary board and its angles are fed
+   to onLine() as "T,roll,pitch" lines, so they take exactly the same path as the ESP32's data */
+const keys = {};
+const KB_TILT_TIME = 0.4;     // seconds from level to full deflection while a key is held
+const KB_LEVEL_TIME = 0.3;    // seconds from full deflection back to level after release
+const virtualBoard = {
+  roll: 0, pitch: 0,          // degrees in game axes: + is bank right / nose up
+  level() { this.roll = 0; this.pitch = 0; },
+  step(dt) {
+    const full = cfg.range + 1.5;                       // just past the dead zone, so a held key gives full deflection
+    const tr = (keys.ArrowRight || keys.KeyD ? 1 : 0) - (keys.ArrowLeft || keys.KeyA ? 1 : 0);
+    const tp = (keys.ArrowUp || keys.KeyW ? 1 : 0) - (keys.ArrowDown || keys.KeyS ? 1 : 0);
+    this.roll = this.tilt(this.roll, tr * full, full, dt);
+    this.pitch = this.tilt(this.pitch, tp * full, full, dt);
+    // undo what sensorInput() does (invert, swap, zero), so a key always means the same direction
+    let r = cfg.invRoll ? -this.roll : this.roll, p = cfg.invPitch ? -this.pitch : this.pitch;
+    if (cfg.swap) { const t = r; r = p; p = t; }
+    onLine('T,' + (r + sensor.zeroRoll).toFixed(2) + ',' + (p + sensor.zeroPitch).toFixed(2), true);
+  },
+  tilt(v, target, full, dt) {                            // steady tilt towards the target, no jumps
+    const step = full / (target === 0 ? KB_LEVEL_TIME : KB_TILT_TIME) * dt;
+    return v + clamp(target - v, -step, step);
+  }
+};
+
+addEventListener('keydown', (e) => {
+  if (e.target.tagName === 'SELECT') return;
+  if (e.target.tagName === 'INPUT' && e.target.type !== 'checkbox' && e.target.type !== 'range') return;
+  keys[e.code] = true;
+  if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) e.preventDefault();
+  if (e.repeat) return;
+  if (e.code === 'Enter' || e.code === 'Space') { e.preventDefault(); onAction(false); }
+  if (e.code === 'KeyC') recentre(false);
+  if (e.code === 'KeyH') $('help').hidden = !$('help').hidden;
+  if (e.code === 'KeyP' && state === 'playing') { paused = !paused; toast(paused ? 'Paused. Press P to resume.' : 'Go!'); }
+  if (e.code === 'KeyM') toggleAudio();
+  if (e.code === 'KeyF') toggleFull();
+});
+addEventListener('keyup', (e) => { keys[e.code] = false; });
+addEventListener('blur', () => { for (const k in keys) keys[k] = false; });
+
+/* =====================================================================
+   2. WORLD  (real terrain, aerial photo and buildings of Liptovský Mikuláš)
+   Data: data/liptov/data.js, made by tools/fetch_liptov_data.py.
+   Units are metres: x = east, z = south, y = height above sea level.
+   ===================================================================== */
+const DATA = window.LIPTOV_DATA;
+const META = DATA.meta;
+const HALF = META.size / 2;                 // the map is a square, centre at (0, 0)
+const EDGE = HALF - 350;                    // past this the autopilot turns the plane back
+const FOG_NEAR = 1800, FOG_FAR = 5200;
+/* Draw order, near to far: the depth test then skips the costly far layers under buildings. */
+const ORDER = { buildings: 1, terrain: 2, skirt: 3, sky: 4 };
+
+const renderer = new THREE.WebGLRenderer({ canvas: $('c'), antialias: cfg.smooth === true });   // fixed when the canvas is made: a change needs a reload
+/* most pixels drawn per frame for each render quality; bigger windows are upscaled (see resize()) */
+const QUALITY = { hd: 1280 * 720, fhd: 1920 * 1080, qhd: 2560 * 1440, native: Infinity };
+const scene = new THREE.Scene();
+const FOG = new THREE.Color(0xc4d6e6);
+scene.fog = new THREE.Fog(FOG, FOG_NEAR, FOG_FAR);
+const camera = new THREE.PerspectiveCamera(68, 1, 2, 20000);
+
+scene.add(new THREE.HemisphereLight(0xffffff, 0x707a88, 0.72));   // the photo already has its own light
+const sun = new THREE.DirectionalLight(0xfff1dc, 0.36);
+sun.position.set(0.4, 0.9, 0.35);
+scene.add(sun);
+
+/* --- sky dome (same shader as the city game, daylight colours) --- */
+const sky = new THREE.Mesh(
+  new THREE.SphereGeometry(9000, 32, 16),
+  new THREE.ShaderMaterial({
+    side: THREE.BackSide, depthWrite: false, fog: false,
+    uniforms: { uH: { value: FOG }, uM: { value: new THREE.Color(0x8db6de) }, uT: { value: new THREE.Color(0x2e5fae) } },
+    vertexShader: 'varying vec3 vDir; void main(){ vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: `
+      uniform vec3 uH, uM, uT; varying vec3 vDir;
+      void main(){
+        vec3 d = normalize(vDir);
+        vec3 c = mix(uH, uM, smoothstep(0.0, 0.25, d.y));
+        c = mix(c, uT, smoothstep(0.2, 0.8, d.y));
+        float s = max(dot(d, normalize(vec3(0.4, 0.6, 0.35))), 0.0);
+        c += vec3(1.0, 0.95, 0.85) * pow(s, 400.0) + vec3(1.0, 0.9, 0.7) * pow(s, 12.0) * 0.12;
+        gl_FragColor = vec4(c, 1.0);
+      }`
+  })
+);
+sky.renderOrder = ORDER.sky; sky.frustumCulled = false;
+scene.add(sky);
+
+/* --- terrain heights: DMR 5.0 grid, row 0 = north edge, samples at cell centres --- */
+const TW = META.terrain.w, TH = META.terrain.h;
+const heights = (() => {
+  const bin = atob(DATA.terrain), bytes = new Uint8Array(bin.length);
+  for (let k = 0; k < bin.length; k++) bytes[k] = bin.charCodeAt(k);
+  return new Float32Array(bytes.buffer);                 // little-endian float32, as written by the tool
+})();
+function groundHeight(x, z) {
+  const fx = (x + HALF) / META.size * TW - 0.5, fy = (z + HALF) / META.size * TH - 0.5;
+  const x0 = clamp(Math.floor(fx), 0, TW - 2), y0 = clamp(Math.floor(fy), 0, TH - 2);
+  const tx = clamp(fx - x0, 0, 1), ty = clamp(fy - y0, 0, 1);
+  const h = (i, j) => heights[j * TW + i];
+  return (h(x0, y0) * (1 - tx) + h(x0 + 1, y0) * tx) * (1 - ty) + (h(x0, y0 + 1) * (1 - tx) + h(x0 + 1, y0 + 1) * tx) * ty;
+}
+
+/* --- terrain mesh, textured with the orthophoto --- */
+const orthoImg = new Image();
+const ortho = new THREE.Texture(orthoImg);
+ortho.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());   // keeps the photo sharp at low angles
+const terrain = (() => {
+  const pos = new Float32Array(TW * TH * 3), uv = new Float32Array(TW * TH * 2);
+  const step = META.size / TW;
+  for (let j = 0; j < TH; j++) {
+    for (let i = 0; i < TW; i++) {
+      const k = j * TW + i, x = -HALF + (i + 0.5) * step, z = -HALF + (j + 0.5) * step;
+      pos[k * 3] = x; pos[k * 3 + 1] = heights[k]; pos[k * 3 + 2] = z;
+      uv[k * 2] = (x + HALF) / META.size; uv[k * 2 + 1] = 1 - (z + HALF) / META.size;
+    }
+  }
+  const index = new Uint32Array((TW - 1) * (TH - 1) * 6);
+  let n = 0;
+  for (let j = 0; j < TH - 1; j++) {
+    for (let i = 0; i < TW - 1; i++) {
+      const a = j * TW + i, b = a + 1, c = a + TW, d = c + 1;
+      index[n++] = a; index[n++] = c; index[n++] = b;
+      index[n++] = b; index[n++] = c; index[n++] = d;
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  g.setIndex(new THREE.BufferAttribute(index, 1));
+  g.computeVertexNormals();
+  const m = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ map: ortho }));
+  m.renderOrder = ORDER.terrain;
+  scene.add(m);
+  return m;
+})();
+
+/* --- flat countryside around the map, so its edge fades into the fog instead of ending in the sky --- */
+const skirt = new THREE.Mesh(new THREE.PlaneGeometry(60000, 60000).rotateX(-Math.PI / 2),
+  new THREE.MeshLambertMaterial({ color: 0x7d8a5c }));
+skirt.position.y = META.terrain.min - 3;
+skirt.renderOrder = ORDER.skirt;
+scene.add(skirt);
+
+/* --- buildings: OpenStreetMap footprints extruded, merged into one mesh --- */
+const WALLS = [0xe9e2d3, 0xdccdb2, 0xf1ede5, 0xcdc3b3, 0xe4d2b5, 0xd6d8d6].map((c) => new THREE.Color(c));
+const ROOF_TILES = [0x9b4f3c, 0x8a4434, 0x6f5d54, 0x7d4a3a, 0x5f6266].map((c) => new THREE.Color(c));
+const ROOF_FLAT = [0x7a7c80, 0x8c8a86, 0x67696d].map((c) => new THREE.Color(c));
+const buildings = (() => {
+  const P = [], N = [], C = [];
+  const push = (x, y, z, nx, ny, nz, col) => { P.push(x, y, z); N.push(nx, ny, nz); C.push(col.r, col.g, col.b); };
+  const shade = new THREE.Color();
+  DATA.buildings.forEach(([height, flat], idx) => {
+    const n = flat.length / 2, xs = [], zs = [];
+    for (let k = 0; k < n; k++) { xs.push(flat[k * 2]); zs.push(-flat[k * 2 + 1]); }   // north -> -z
+    let cx = 0, cz = 0, gMin = Infinity, gSum = 0, area = 0;
+    for (let k = 0; k < n; k++) {
+      cx += xs[k] / n; cz += zs[k] / n;
+      const g = groundHeight(xs[k], zs[k]); gMin = Math.min(gMin, g); gSum += g;
+      const k2 = (k + 1) % n; area += (xs[k] * zs[k2] - xs[k2] * zs[k]) / 2;
+    }
+    const base = gMin - 1, top = gSum / n + height;
+    // walls face outwards: reverse the ring when its edge normals point at the centre
+    let out = 0;
+    for (let k = 0; k < n; k++) {
+      const k2 = (k + 1) % n, dx = xs[k2] - xs[k], dz = zs[k2] - zs[k];
+      out += -dz * ((xs[k] + xs[k2]) / 2 - cx) + dx * ((zs[k] + zs[k2]) / 2 - cz);
+    }
+    if (out < 0) { xs.reverse(); zs.reverse(); }
+    const wall = WALLS[idx % WALLS.length];
+    for (let k = 0; k < n; k++) {
+      const k2 = (k + 1) % n, dx = xs[k2] - xs[k], dz = zs[k2] - zs[k], len = Math.hypot(dx, dz) || 1;
+      const nx = -dz / len, nz = dx / len;
+      shade.copy(wall).multiplyScalar(0.82 + 0.18 * Math.abs(nx));   // a little contrast between facades
+      push(xs[k], base, zs[k], nx, 0, nz, shade); push(xs[k2], base, zs[k2], nx, 0, nz, shade); push(xs[k2], top, zs[k2], nx, 0, nz, shade);
+      push(xs[k], base, zs[k], nx, 0, nz, shade); push(xs[k2], top, zs[k2], nx, 0, nz, shade); push(xs[k], top, zs[k], nx, 0, nz, shade);
+    }
+    // tall blocks and big halls have flat grey roofs, houses tiled ones
+    const roof = height > 12 || Math.abs(area) > 500 ? ROOF_FLAT[idx % ROOF_FLAT.length] : ROOF_TILES[idx % ROOF_TILES.length];
+    let tris = [];
+    try { tris = THREE.ShapeUtils.triangulateShape(xs.map((x, k) => new THREE.Vector2(x, zs[k])), []); } catch (e) {}
+    for (const [a, b, c] of tris) {
+      // keep every roof triangle facing up, whatever order the triangulation returned
+      const up = (xs[b] - xs[a]) * (zs[c] - zs[a]) - (zs[b] - zs[a]) * (xs[c] - xs[a]) < 0;
+      const [p, q] = up ? [b, c] : [c, b];
+      push(xs[a], top, zs[a], 0, 1, 0, roof); push(xs[p], top, zs[p], 0, 1, 0, roof); push(xs[q], top, zs[q], 0, 1, 0, roof);
+    }
+  });
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(C, 3));
+  const m = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ vertexColors: true }));
+  m.renderOrder = ORDER.buildings;
+  scene.add(m);
+  return m;
+})();
+
+/* =====================================================================
+   3. PLANE
+   ===================================================================== */
+const plane = new THREE.Group();
+let prop;
+{
+  const red = new THREE.MeshLambertMaterial({ color: 0xd9233f });
+  const white = new THREE.MeshLambertMaterial({ color: 0xf5f1e8 });
+  const dark = new THREE.MeshLambertMaterial({ color: 0x23242e });
+  const add = (geo, mat, x, y, z) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); plane.add(m); return m; };
+  const body = add(new THREE.SphereGeometry(1, 16, 12), red, 0, 0, 0); body.scale.set(1.05, 1.1, 3.3);
+  add(new THREE.BoxGeometry(12, 0.22, 1.9), white, 0, 0.55, -0.5);                       // wing
+  add(new THREE.BoxGeometry(4.4, 0.18, 1.1), white, 0, 0.25, 2.7);                        // tailplane
+  add(new THREE.BoxGeometry(0.2, 1.7, 1.2), white, 0, 1.0, 2.75);                         // fin
+  add(new THREE.BoxGeometry(0.25, 0.9, 0.25), dark, -1.1, -1.0, -0.6);                    // gear legs
+  add(new THREE.BoxGeometry(0.25, 0.9, 0.25), dark, 1.1, -1.0, -0.6);
+  add(new THREE.BoxGeometry(0.35, 0.7, 0.9), dark, -1.1, -1.5, -0.6);                     // wheels
+  add(new THREE.BoxGeometry(0.35, 0.7, 0.9), dark, 1.1, -1.5, -0.6);
+  add(new THREE.BoxGeometry(0.5, 0.3, 0.5), new THREE.MeshBasicMaterial({ color: 0xff2d55 }), -6.1, 0.55, -0.5);   // port light
+  add(new THREE.BoxGeometry(0.5, 0.3, 0.5), new THREE.MeshBasicMaterial({ color: 0x2dff9a }), 6.1, 0.55, -0.5);    // starboard light
+  prop = add(new THREE.BoxGeometry(3.6, 0.22, 0.08), dark, 0, 0, -3.35);
+  plane.rotation.order = 'YXZ';
+  scene.add(plane);
+}
+
+/* =====================================================================
+   4. FLIGHT STATE
+   ===================================================================== */
+let state = 'loading';       // 'loading' | 'menu' | 'playing'
+let paused = false;
+const ORBIT_R = 1300, CRUISE_ALT = 820;     // menu autopilot: a slow circle over the town
+const pos = new THREE.Vector3(ORBIT_R, CRUISE_ALT, 0);
+let yaw = Math.PI, bank = 0, pitchA = 0, speed = 40, clock = 0, edgeToastT = -99;
+const input = { roll: 0, pitch: 0 };
+const camPos = new THREE.Vector3(pos.x, pos.y + 8, pos.z + 26);
+
+/* Full screen hides the browser tabs and address bar. Browsers only allow it from a click or key press,
+   so starting with the BOOT button cannot switch it on by itself: press F once and it stays on. */
+function goFull() {
+  const el = document.documentElement;
+  if (!document.fullscreenElement && el.requestFullscreen) el.requestFullscreen().catch(() => {});
+}
+function toggleFull() {
+  if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+  else goFull();
+}
+document.addEventListener('fullscreenchange', () => {
+  $('btnFull').textContent = document.fullscreenElement ? 'Exit full screen' : 'Full screen';
+});
+let lastMouse = 0;
+addEventListener('mousemove', () => { lastMouse = performance.now(); });
+
+function startFlight(fromBoard) {
+  if (fromBoard !== true) goFull();
+  initAudio();
+  state = 'playing'; paused = false;           // take over from the autopilot right where it is
+  if (sensorLive()) recentre(true);
+  $('menu').hidden = true;
+}
+
+function backToMenu() {
+  state = 'menu'; paused = false;              // the autopilot flies the plane back to its circle
+  $('menu').hidden = false;
+}
+
+/* Enter / Space / BOOT button */
+function onAction(fromBoard) {
+  if (state === 'loading') return;
+  if (state === 'playing') { recentre(false); return; }   // Space / Enter act like BOOT here too
+  startFlight(fromBoard);
+}
+addEventListener('keydown', (e) => { if (e.code === 'Escape' && state === 'playing') backToMenu(); });
+
+function updateInput(dt) {
+  if (!sensorLive()) virtualBoard.step(dt);              // no ESP32 data: the keyboard tilts a virtual board
+  sensorInput(input);
+}
+
+const MAX_BANK = 1.1, MAX_PITCH = 0.62, TURN_RATE = 1.9;
+const fwd = new THREE.Vector3();
+const angleTo = (from, to) => Math.atan2(Math.sin(to - from), Math.cos(to - from));
+const steerTo = (heading, gain, max) => clamp(-angleTo(yaw, heading) * gain, -max, max);   // roll input that turns towards heading
+
+function updateFlight(dt) {
+  const auto = state !== 'playing';
+  let ir = auto ? 0 : input.roll, ip = auto ? 0 : input.pitch;
+  if (auto) {
+    // follow a circle round the centre: its tangent, pulled in or out towards the radius
+    const r = Math.hypot(pos.x, pos.z) || 1, ux = pos.x / r, uz = pos.z / r, pull = 1.5 * (ORBIT_R - r) / ORBIT_R;
+    const dx = -uz + ux * pull, dz = ux + uz * pull;
+    ir = steerTo(Math.atan2(-dx, -dz), 1.5, 0.45);
+    pos.y += (CRUISE_ALT - pos.y) * Math.min(1, dt * 0.5);
+    speed = 40;
+  } else {
+    if (Math.abs(pos.x) > EDGE || Math.abs(pos.z) > EDGE) {   // leaving the map: turn back towards the centre
+      ir = steerTo(Math.atan2(pos.x, pos.z), 2, 1);
+      if (clock - edgeToastT > 4) { edgeToastT = clock; toast('Edge of the map. Turning back.'); }
+    }
+    speed = 48 * cfg.speed;
+  }
+  bank += (ir * MAX_BANK - bank) * Math.min(1, dt * 5.5);
+  pitchA += (ip * MAX_PITCH * cfg.climb - pitchA) * Math.min(1, dt * 4.5 * cfg.climb);   // steeper and snappier with cfg.climb
+  yaw -= (bank / MAX_BANK) * TURN_RATE * cfg.speed * dt;
+  fwd.set(-Math.sin(yaw) * Math.cos(pitchA), Math.sin(pitchA), -Math.cos(yaw) * Math.cos(pitchA));
+  pos.addScaledVector(fwd, speed * dt);
+  pos.x = clamp(pos.x, -HALF + 20, HALF - 20); pos.z = clamp(pos.z, -HALF + 20, HALF - 20);
+  const floor = groundHeight(pos.x, pos.z) + 4;          // free flight: the ground stops the plane, it does not crash
+  if (pos.y < floor) { pos.y = floor; if (pitchA < 0) pitchA *= 0.6; }
+  pos.y = Math.min(pos.y, META.terrain.max + 1200);
+  plane.position.copy(pos);
+  plane.rotation.set(pitchA, yaw, -bank);
+  prop.rotation.z += dt * 40;
+}
+
+const look = new THREE.Vector3(), want = new THREE.Vector3();
+function updateCamera(dt) {
+  want.set(pos.x + Math.sin(yaw) * 26, pos.y + 8 - pitchA * 7, pos.z + Math.cos(yaw) * 26);
+  camPos.lerp(want, 1 - Math.exp(-dt * 6.5));
+  camPos.y = Math.max(camPos.y, groundHeight(camPos.x, camPos.z) + 2);   // never look from under the ground
+  camera.position.copy(camPos);
+  const roll = bank * 0.5;                                  // the horizon leans with the plane
+  camera.up.set(Math.cos(yaw) * Math.sin(roll), Math.cos(roll), -Math.sin(yaw) * Math.sin(roll));
+  look.copy(pos).addScaledVector(fwd, 16); look.y += 2.5;
+  camera.lookAt(look);
+  sky.position.copy(camera.position);
+}
+
+/* =====================================================================
+   5. HUD, SOUND, LOOP
+   ===================================================================== */
+const hudCache = {};
+function setText(id, v) { if (hudCache[id] !== v) { hudCache[id] = v; $(id).textContent = v; } }
+
+const M_PER_DEG_LAT = 111320, M_PER_DEG_LON = 111320 * Math.cos(META.center.lat * Math.PI / 180);
+function updateHud() {
+  setText('lat', (META.center.lat - pos.z / M_PER_DEG_LAT).toFixed(4) + '° N');   // close enough over a few km
+  setText('lon', (META.center.lon + pos.x / M_PER_DEG_LON).toFixed(4) + '° E');
+  setText('agl', Math.round(pos.y - groundHeight(pos.x, pos.z)) + ' m');
+  setText('tSpd', Math.round(speed * 3.6) + ' km/h');
+  setText('tAlt', Math.round(pos.y) + ' m');
+  setText('tRoll', Math.round(bank * 57.3) + '°');
+  setText('tPitch', Math.round(pitchA * 57.3) + '°');
+  setText('source', sensorLive() ? 'ESP32 TILT' : 'KEYBOARD · VIRTUAL MPU6050');
+  $('padDot').style.transform = 'translate(' + (input.roll * 40).toFixed(1) + 'px,' + (-input.pitch * 40).toFixed(1) + 'px)';
+}
+
+let toastTimer = 0;
+function toast(msg, ms) {
+  const t = $('toast'); t.textContent = msg; t.classList.add('show');
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), ms || 2200);
+}
+
+/* sound: a small synth, no audio files */
+let actx = null, engGain = null, engOsc = null, audioOn = true;
+function initAudio() {
+  if (actx) { if (actx.state === 'suspended') actx.resume(); return; }
+  try {
+    actx = new (window.AudioContext || window.webkitAudioContext)();
+    engOsc = actx.createOscillator(); engOsc.type = 'sawtooth'; engOsc.frequency.value = 80;
+    const lp = actx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 380;
+    engGain = actx.createGain(); engGain.gain.value = 0;
+    engOsc.connect(lp); lp.connect(engGain); engGain.connect(actx.destination);
+    engOsc.start();
+  } catch (e) { actx = null; }
+}
+function blip(freq, dur, vol, delay) {
+  if (!actx || !audioOn) return;
+  const t = actx.currentTime + (delay || 0);
+  const o = actx.createOscillator(), g = actx.createGain();
+  o.type = 'triangle'; o.frequency.value = freq;
+  g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+  o.connect(g); g.connect(actx.destination); o.start(t); o.stop(t + dur + 0.02);
+}
+function noise(dur, vol) {
+  if (!actx || !audioOn) return;
+  const n = Math.floor(actx.sampleRate * dur), buf = actx.createBuffer(1, n, actx.sampleRate), d = buf.getChannelData(0);
+  for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / n);
+  const s = actx.createBufferSource(), g = actx.createGain();
+  s.buffer = buf; g.gain.value = vol; s.connect(g); g.connect(actx.destination); s.start();
+}
+function toggleAudio() {
+  audioOn = !audioOn; initAudio();
+  $('btnAudio').textContent = audioOn ? 'Audio on' : 'Audio off';
+}
+
+function resize() {
+  const limit = Math.sqrt((QUALITY[cfg.quality] || QUALITY.fhd) / (innerWidth * innerHeight));
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2, limit));
+  renderer.setSize(innerWidth, innerHeight, false);
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+}
+addEventListener('resize', resize);
+resize();
+
+let lastT = performance.now(), skipFrame = false;
+function frame(now) {
+  requestAnimationFrame(frame);
+  if (state !== 'playing') {                                // menu backdrop: draw every other frame only
+    skipFrame = !skipFrame;
+    if (skipFrame) return;
+  }
+  const dt = Math.min((now - lastT) / 1000, 0.05);
+  lastT = now;
+
+  updateInput(dt);
+  if (!paused) {
+    clock += dt;
+    updateFlight(dt);
+    updateCamera(dt);
+  }
+  if (engGain) {
+    const on = audioOn && state === 'playing' && !paused;
+    engGain.gain.value += ((on ? 0.045 : 0) - engGain.gain.value) * 0.1;
+    engOsc.frequency.value = 62 + speed * 0.7 - pitchA * 22 + Math.abs(bank) * 8;
+  }
+  document.body.classList.toggle('clean', state === 'playing' && !paused && $('settings').hidden && now - lastMouse > 2500);
+  updateHud();
+  renderer.render(scene, camera);
+}
+
+/* ---------- buttons ---------- */
+$('btnConnect').onclick = connect;
+$('menuStart').onclick = () => startFlight(false);
+$('btnFull').onclick = toggleFull;
+$('btnAudio').onclick = toggleAudio;
+$('btnCenter').onclick = () => recentre(false);
+$('btnSettings').onclick = () => {
+  const s = $('settings'); s.hidden = !s.hidden;
+  $('btnSettings').setAttribute('aria-expanded', String(!s.hidden));
+};
+const bind = (id, key) => { const el = $(id); el.checked = cfg[key]; el.onchange = () => { cfg[key] = el.checked; saveCfg(); }; };
+bind('optSwap', 'swap'); bind('optInvRoll', 'invRoll'); bind('optInvPitch', 'invPitch'); bind('optSmooth', 'smooth');
+$('optSmooth').addEventListener('change', () => toast('Saved. Reload the page (Cmd+R / F5) to apply smooth edges.', 4000));
+const range = $('optRange');
+range.value = cfg.range; $('rangeVal').textContent = cfg.range + '°';
+range.oninput = () => { cfg.range = +range.value; $('rangeVal').textContent = cfg.range + '°'; saveCfg(); };
+const spd = $('optSpeed');
+spd.value = Math.round(cfg.speed * 100); $('speedVal').textContent = spd.value + '%';
+spd.oninput = () => { cfg.speed = +spd.value / 100; $('speedVal').textContent = spd.value + '%'; saveCfg(); };
+const clm = $('optClimb');
+clm.value = Math.round(cfg.climb * 100); $('climbVal').textContent = clm.value + '%';
+clm.oninput = () => { cfg.climb = +clm.value / 100; $('climbVal').textContent = clm.value + '%'; saveCfg(); };
+const qual = $('optQuality');
+if (!QUALITY[cfg.quality]) cfg.quality = 'fhd';
+qual.value = cfg.quality;
+qual.onchange = () => { cfg.quality = qual.value; saveCfg(); resize(); qual.blur(); };   // blur: keys fly the plane again
+document.querySelectorAll('button').forEach((b) => {
+  // a clicked button must not keep focus, or the next Enter / Space would press it again instead of starting the flight
+  b.addEventListener('click', () => b.blur());
+  b.addEventListener('keydown', (e) => { if (e.code === 'Space' || e.code === 'Enter') e.stopPropagation(); });
+});
+
+/* ---------- start: the photo is decoded asynchronously, everything else is ready ---------- */
+$('credit').textContent = META.attribution;
+orthoImg.onload = () => {
+  ortho.needsUpdate = true;
+  state = 'menu';
+  $('menuStart').disabled = false; $('menuStart').textContent = 'Take off';
+};
+orthoImg.src = DATA.ortho;
+requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

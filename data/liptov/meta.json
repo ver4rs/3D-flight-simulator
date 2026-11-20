@@ -1,0 +1,29 @@
+{
+  "name": "Liptovsky Mikulas",
+  "crs": "EPSG:3046",
+  "generated": "2026-11-21",
+  "center": {
+    "lat": 49.083,
+    "lon": 19.612,
+    "east": 398648,
+    "north": 5437610
+  },
+  "size": 6000,
+  "ortho": {
+    "file": "ortho.jpg",
+    "px": 4096
+  },
+  "terrain": {
+    "file": "terrain.bin",
+    "w": 512,
+    "h": 512,
+    "min": 560.9,
+    "max": 746.5,
+    "ellipsoidOffset": 42.47
+  },
+  "buildings": {
+    "file": "buildings.json",
+    "count": 10969
+  },
+  "attribution": "Ortofoto © GKÚ Bratislava, NLC · DMR 5.0 © ÚGKK SR (CC BY 4.0) · Budovy © OpenStreetMap contributors (ODbL)"
+}
