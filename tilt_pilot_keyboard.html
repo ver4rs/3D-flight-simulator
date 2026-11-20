@@ -133,6 +133,9 @@
   #settings label { display: flex; align-items: center; gap: 8px; padding: 4px 0; cursor: pointer; }
   #settings input[type=range] { width: 100%; accent-color: var(--gold); }
   #settings input[type=checkbox] { accent-color: var(--gold); width: 15px; height: 15px; }
+  #settings select { display: block; width: 100%; margin-top: 4px; font: inherit; color: var(--text); background: rgba(12, 15, 34, .9);
+    border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; cursor: pointer; }
+  #settings select:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
   #pad { position: relative; width: 96px; height: 96px; margin: 4px auto 10px; border: 1px solid var(--line); border-radius: 10px;
     background: linear-gradient(var(--line), var(--line)) 50% 50% / 100% 1px no-repeat, linear-gradient(var(--line), var(--line)) 50% 50% / 1px 100% no-repeat; }
   #padDot { position: absolute; left: 50%; top: 50%; width: 12px; height: 12px; margin: -6px; border-radius: 50%; background: var(--gold); box-shadow: 0 0 10px var(--gold); }
@@ -171,6 +174,13 @@
     <input type="range" id="optSpeed" min="80" max="180" step="5" value="120"></label>
   <label style="display:block; margin-top:6px">Up / down strength: <b id="climbVal">150%</b>
     <input type="range" id="optClimb" min="100" max="180" step="5" value="150"></label>
+  <label style="display:block; margin-top:6px">Render quality:
+    <select id="optQuality">
+      <option value="hd">HD 720p (fastest)</option>
+      <option value="fhd">Full HD 1080p (default)</option>
+      <option value="qhd">QHD 1440p</option>
+      <option value="native">Native (sharpest)</option>
+    </select></label>
   <button id="btnCenter">Re-centre (hold level, press C)</button>
   <p class="note">Tilt the board and watch the dot. It should go right when you tilt right and up when you raise the nose. If not, use the switches above.</p>
 </div>
@@ -240,7 +250,7 @@ if (!window.THREE) { $('fatal').hidden = false; return; }
 /* =====================================================================
    1. CONTROLLER  (Web Serial  <-  ESP32 "T,roll,pitch" lines)
    ===================================================================== */
-const cfg = { swap: true, invRoll: false, invPitch: false, range: 35, speed: 1.2, climb: 1.5 };   // swap: MPU6050 sits 90 degrees rotated on the breadboard
+const cfg = { swap: true, invRoll: false, invPitch: false, range: 35, speed: 1.2, climb: 1.5, quality: 'fhd' };   // swap: MPU6050 sits 90 degrees rotated on the breadboard
 try { Object.assign(cfg, JSON.parse(localStorage.getItem('tiltpilot.cfg2') || '{}')); } catch (e) {}
 const saveCfg = () => { try { localStorage.setItem('tiltpilot.cfg2', JSON.stringify(cfg)); } catch (e) {} };
 
@@ -378,6 +388,7 @@ const virtualBoard = {
 };
 
 addEventListener('keydown', (e) => {
+  if (e.target.tagName === 'SELECT') return;
   if (e.target.tagName === 'INPUT' && e.target.type !== 'checkbox' && e.target.type !== 'range') return;
   keys[e.code] = true;
   if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) e.preventDefault();
@@ -404,7 +415,8 @@ const VIEW = 8;            // blocks drawn in every direction
 const FOG_NEAR = 260, FOG_FAR = 780;
 
 const renderer = new THREE.WebGLRenderer({ canvas: $('c'), antialias: true });
-const MAX_PIXELS = 1920 * 1080;   // render at most Full HD; bigger windows are upscaled (see resize())
+/* most pixels drawn per frame for each render quality; bigger windows are upscaled (see resize()) */
+const QUALITY = { hd: 1280 * 720, fhd: 1920 * 1080, qhd: 2560 * 1440, native: Infinity };
 const scene = new THREE.Scene();
 const FOG = new THREE.Color(0xf0a590);
 scene.fog = new THREE.Fog(FOG, FOG_NEAR, FOG_FAR);
@@ -1001,8 +1013,8 @@ function toggleAudio() {
 }
 
 function resize() {
-  const fullHd = Math.sqrt(MAX_PIXELS / (innerWidth * innerHeight));
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2, fullHd));
+  const limit = Math.sqrt((QUALITY[cfg.quality] || QUALITY.fhd) / (innerWidth * innerHeight));
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2, limit));
   renderer.setSize(innerWidth, innerHeight, false);
   camera.aspect = innerWidth / innerHeight;
   camera.updateProjectionMatrix();
@@ -1065,6 +1077,10 @@ spd.oninput = () => { cfg.speed = +spd.value / 100; $('speedVal').textContent = 
 const clm = $('optClimb');
 clm.value = Math.round(cfg.climb * 100); $('climbVal').textContent = clm.value + '%';
 clm.oninput = () => { cfg.climb = +clm.value / 100; $('climbVal').textContent = clm.value + '%'; saveCfg(); };
+const qual = $('optQuality');
+if (!QUALITY[cfg.quality]) cfg.quality = 'fhd';
+qual.value = cfg.quality;
+qual.onchange = () => { cfg.quality = qual.value; saveCfg(); resize(); qual.blur(); };   // blur: keys fly the plane again
 document.querySelectorAll('button').forEach((b) => {
   // a clicked button must not keep focus, or the next Enter / Space would press it again instead of starting the flight
   b.addEventListener('click', () => b.blur());

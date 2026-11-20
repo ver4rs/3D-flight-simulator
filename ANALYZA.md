@@ -271,6 +271,22 @@ Poznámky:
 
 Rýchlosť letu, silu stúpania a rozsah náklonu možno meniť v paneli **Settings**. Nastavenia sa ukladajú do `localStorage`.
 
+### Kvalita vykresľovania
+
+- V **Settings → Render quality** sa volí, koľko pixelov hra najviac kreslí v jednom snímku:
+
+  | Voľba | Najviac pixelov |
+  |---|---|
+  | HD 720p | 1280 × 720 |
+  | **Full HD 1080p (predvolené)** | 1920 × 1080 |
+  | QHD 1440p | 2560 × 1440 |
+  | Native | plné rozlíšenie displeja, najviac 2× (Retina) |
+
+- Väčšie okno prehliadač len zväčší. Voľba platí hneď, bez obnovenia stránky.
+- Dôvod: pôvodná hra na Retina displeji kreslila 2880 × 1800 (5,2 mil. pixelov) a na staršej grafike sekala.
+- Voľba sa ukladá do `localStorage` (`tiltpilot.cfg2`), takže platí aj po reštarte prehliadača či počítača.
+- Uloženie je viazané na adresu stránky. `file://`, `http://localhost:8000` a webhosting majú každý vlastné nastavenia.
+
 ### Overenie
 
 - Hru som spustil v Chrome bez okna a simuloval stláčanie kláves.
