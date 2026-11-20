@@ -148,7 +148,7 @@ Ak sa three.js nenačíta, zobrazí sa `#fatal`.
    - Prehliadač zobrazí zdrojový kód ako text.
    - Treba ho dekódovať do čistého HTML (Fáza 2).
 2. **Firmvér je `tilt_pilot_controller.ino.rtf`.** Arduino IDE ho neotvorí, treba z neho vytiahnuť čistý text do `.ino`.
-3. **Závislosť od CDN.** Prvé spustenie potrebuje internet. Verzia r128 je stará, ale pevne určená a na cdnjs stále dostupná.
+3. **Závislosť od CDN.** Prvé spustenie potrebuje internet. Verzia r128 je stará, ale pevne určená a na cdnjs stále dostupná. *(Vyriešené v `tilt_pilot_keyboard.html`, pozri Úpravy → Offline.)*
 4. **Web Serial** funguje iba v Chrome/Edge na desktope a iba v zabezpečenom kontexte (`https` alebo `localhost`). Cez `file://` nepôjde ani výber portu.
 5. **Space/Enter počas letu z klávesnice nerobí nič.** Tlačidlo BOOT pri tom robí re-center. Klávesnica preto nie je úplný ekvivalent BOOT, re-center je na klávese C.
 6. **Klávesnicový fallback obchádza spracovanie senzora** (mŕtva zóna, range, swap, invert). Správa sa teda inak než MPU6050 a pad v Settings ukazuje iný druh vstupu.
@@ -242,7 +242,19 @@ Potom v Chrome/Edge otvor http://localhost:8000/tilt_pilot_keyboard.html.
 Poznámky:
 - `python3` v `/usr/local/bin` je stará verzia 3.6 a na tomto macOS padá, preto treba použiť `/usr/bin/python3`.
 - Alternatíva: zapnúť Apache v XAMPP a otvoriť http://localhost/3D%20flight%20simulator/tilt_pilot_keyboard.html.
-- Pri prvom spustení je potrebný internet, lebo three.js sa načítava z CDN.
+- **Internet netreba.** three.js je uložený lokálne vo `vendor/three.r128.min.js`.
+- Hru možno otvoriť aj bez servera, priamo ako súbor: dvojklik na `tilt_pilot_keyboard.html`
+  alebo `open tilt_pilot_keyboard.html`.
+
+### Offline
+
+- Hra okrem three.js nepoužíva nič z internetu: fonty sú systémové, zvuk sa generuje v prehliadači a obrázky ani zvukové súbory nemá.
+- Knižnica **three.js r128** je stiahnutá z cdnjs do `vendor/three.r128.min.js` (licencia MIT, hlavička licencie je v súbore).
+- Integrita je overená: SHA-512 súboru sa zhoduje s hodnotou SRI, ktorú zverejňuje cdnjs:
+  `sha512-dLxUelApnYxpLt6K2iomGngnHO83iUvZytA3YjDUCjT0HDOHKXnVYdf3hU4JjM8uEhxf9nD1/ey98U3t2vZ0qQ==`.
+- `tilt_pilot_keyboard.html` ju načítava lokálne. Chybová hláška `#fatal` teraz upozorní, ak súbor chýba.
+- Overené v Chrome so zablokovanými externými adresami cez `http://localhost` aj `file://`: three.js sa načíta (verzia 128) a hra sa vykreslí.
+- `tilt_pilot_original.html` zostáva verné pôvodnej hre, a preto stále načítava three.js z CDN.
 
 ### Ovládanie
 
