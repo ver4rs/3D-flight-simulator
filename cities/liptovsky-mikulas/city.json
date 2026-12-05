@@ -1,0 +1,10 @@
+{
+  "id": "liptovsky-mikulas",
+  "name": "Liptovský Mikuláš",
+  "center": { "lat": 49.0830, "lon": 19.6120 },
+  "tiles": { "x": [-2, 2], "z": [-2, 2] },
+  "terrain": { "source": "dmr5", "res": 5 },
+  "historicRadius": 450,
+  "spawn": { "x": 0, "z": 0 },
+  "attribution": "Map data © OpenStreetMap contributors (ODbL) · Terrain DMR 5.0 © ÚGKK SR (CC BY 4.0)"
+}
