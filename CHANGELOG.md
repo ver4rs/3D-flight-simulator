@@ -6,6 +6,34 @@ Postup a pozadie sú v [TUTORIAL_MESTO.md](TUTORIAL_MESTO.md).
 
 ---
 
+## [0.4.0] – 2026-12-05 · Fantázia Liptov Park a trasa do mesta
+
+### Pridané
+- **Fantázia Liptov Park** (Tehliarska / Tehelná, bývalá tehelňa ~1,9 km SZ od námestia), podľa Street View zo septembra
+  2025 a leteckej fotosféry z októbra 2024 (len ako predloha, nič sa nekopíruje):
+  - nová biela vstupná budova: tri podlažia s pásmi okien, širšie presklené najvyššie poschodie, presahujúca strešná doska
+    a farebný nápis „fantázia“ na streche,
+  - biela hala tehelne so svetlíkmi na streche, plochá biela nižšia budova pri vstupe, biely dom s červenou strechou,
+  - tri vystavené lietadlá pred halou (dopravné lietadlo s motormi vzadu a pásmi bielo-modro-červenej na chvoste,
+    menšie lietadlo s červeným chvostom, trup bez krídel), červené hasičské auto s dvomi cisternami, oceľová veža,
+    parkovisko s namaľovanými miestami,
+  - autá, lietadlá a budovy majú kolízie.
+- **Trasa z parku na námestie** (2,9 km): vypočíta sa pri bake po cestách z OSM (len cesty pre autá, jednosmerky sa
+  rešpektujú, hlavné cesty majú prednosť). V hre: modré šípky na ceste, čiara na minimape aj na veľkej mape (M),
+  vzdialenosť do cieľa v hornom paneli a hlásenie pri príchode.
+- Klávesy: **P** presunie auto k parku a zapne trasu, **N** trasu zapne alebo skryje.
+- `cities/<id>/landmarks.json` (miesta, ručne robené objekty, trasy) → `data/landmarks.js`; `tools/city/landmarks.py`
+  (Dijkstra nad OSM cestami), `engine/landmarks.js` (stavebnice objektov: `entrance_tower`, `skylights`, `airliner`,
+  `fire_truck`, `lattice_tower`, `parking`). `--facades` po novom prepíše aj landmarks.
+- `facades.json` vie prepísať aj výšku (`h`) a tvar strechy (`rf`, 0 = plochá).
+
+### Známe obmedzenia
+- Rozmery a polohy objektov v parku sú odhadnuté zo snímok (±5 m), interiér (atrakcie vnútri) sa nemodeluje.
+- Vstupná budova bola na snímkach z 2025 ešte v lešení; ak sa odvtedy zmenila, stačí upraviť `landmarks.json`.
+- Trasa vedie po cestách z OSM; zákazy odbočenia a dočasné uzávierky nepozná.
+
+---
+
 ## [0.3.1] – 2026-12-05 · Fasády na uliciach okolo námestia
 
 ### Pridané

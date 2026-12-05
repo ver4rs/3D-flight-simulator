@@ -53,5 +53,8 @@
   "118277827": { "n": "M. Pisuta 2 (rounded corner)", "c": "#eceeee", "t": "#9aa0a6", "fl": 3, "s": 2 },
   "118277632": { "n": "M. Pisuta 4", "c": "#efeae0", "t": "#b0483a", "fl": 3, "s": 2 },
   "118277872": { "n": "Tranovskeho 12 Tolerancny evanjelicky kostol", "c": "#e6cf7a", "t": "#f3ecd8", "rc": "#b0503a", "s": 4 },
-  "118277842": { "n": "Tranovskeho 6 (villa)", "c": "#f0dd9a", "t": "#f7f2e2", "g": "#8a5a45", "rc": "#9a4433", "fl": 3 }
+  "118277842": { "n": "Tranovskeho 6 (villa)", "c": "#f0dd9a", "t": "#f7f2e2", "g": "#8a5a45", "rc": "#9a4433", "fl": 3 },
+  "73176186": { "n": "Fantazia Liptov Park - main hall (former brickworks)", "c": "#eeeeeb", "t": "#c9ced2", "rc": "#c4c8cb", "s": 3 },
+  "73176194": { "n": "Fantazia Liptov Park - entrance wing", "c": "#f1f1ee", "t": "#9aa3aa", "fl": 2, "h": 8, "s": 2, "rf": 0 },
+  "73176154": { "n": "Tehliarska 158/10B (white, red roof)", "c": "#ecebe6", "t": "#ffffff", "rc": "#b5452e", "fl": 2 }
 }

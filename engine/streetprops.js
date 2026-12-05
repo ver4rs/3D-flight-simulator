@@ -47,6 +47,7 @@
       return m;
     }
   }
+  CE.Mesher = Mesher;
 
   CE.StreetProps = class {
     constructor(scene, hf, U) {

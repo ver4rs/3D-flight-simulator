@@ -1,0 +1,130 @@
+{
+  "_about": "Hand-made landmarks (engine/landmarks.js builds each type) and driving routes (found at bake time over the OSM roads). Fantazia Liptov Park was modelled from street-level views (Google Street View 9/2025 and a user aerial photosphere 10/2024, used only as a visual reference; no imagery is copied). Positions and sizes are approximate. rot = compass bearing (the brickworks hall's long side runs at ~99.6) in degrees of the object's length axis (for vehicles the nose). Apply with: /usr/bin/python3 tools/city/fetch_city.py liptovsky-mikulas --facades",
+  "places": [
+    {
+      "id": "park",
+      "name": "Fantázia Liptov Park",
+      "lat": 49.0966741,
+      "lon": 19.5962273,
+      "key": "KeyP"
+    },
+    {
+      "id": "square",
+      "name": "Námestie osloboditeľov",
+      "lat": 49.0838592,
+      "lon": 19.6131109
+    }
+  ],
+  "objects": [
+    {
+      "type": "entrance_tower",
+      "lat": 49.0969635,
+      "lon": 19.5963919,
+      "rot": 99.6,
+      "w": 21,
+      "d": 15,
+      "storeys": 3,
+      "storey": 3.6,
+      "wall": "#f2f2ef",
+      "glass": "#3d566b",
+      "crown": "#9fc6dd",
+      "slab": "#f4f4f2",
+      "sign": "fantázia",
+      "sign_letters": [
+        "#e5332a",
+        "#f39200",
+        "#ffd400",
+        "#3aaa35",
+        "#009fe3",
+        "#a3195b",
+        "#e5332a",
+        "#f39200"
+      ]
+    },
+    {
+      "type": "skylights",
+      "lat": 49.0972258,
+      "lon": 19.5970914,
+      "rot": 99.6,
+      "len": 118,
+      "gap": 30,
+      "width": 3.2,
+      "base": 9.8,
+      "color": "#a8cfe6"
+    },
+    {
+      "type": "airliner",
+      "lat": 49.0967736,
+      "lon": 19.5971736,
+      "rot": 279.6,
+      "len": 20,
+      "span": 25,
+      "tail": "t",
+      "engines": "rear",
+      "body": "#f4f4f2",
+      "stripe": "#1f4e9c",
+      "fin": "#ffffff",
+      "fin_flag": true
+    },
+    {
+      "type": "airliner",
+      "lat": 49.0967465,
+      "lon": 19.5967485,
+      "rot": 279.6,
+      "len": 16,
+      "span": 19,
+      "tail": "low",
+      "engines": "wing",
+      "body": "#f2f2ef",
+      "stripe": "#c8312b",
+      "fin": "#c8312b"
+    },
+    {
+      "type": "airliner",
+      "lat": 49.0968098,
+      "lon": 19.5977634,
+      "rot": 99.6,
+      "len": 24,
+      "span": 0,
+      "tail": "low",
+      "engines": "none",
+      "body": "#eef0ec",
+      "stripe": "#3a8f4a",
+      "fin": "#eef0ec"
+    },
+    {
+      "type": "fire_truck",
+      "lat": 49.0967555,
+      "lon": 19.5960216,
+      "rot": 99.6,
+      "color": "#d0302a"
+    },
+    {
+      "type": "lattice_tower",
+      "lat": 49.0969092,
+      "lon": 19.5976537,
+      "rot": 99.6,
+      "h": 15,
+      "w": 5,
+      "color": "#8d969c"
+    },
+    {
+      "type": "parking",
+      "lat": 49.0968459,
+      "lon": 19.5959255,
+      "rot": 99.6,
+      "w": 34,
+      "d": 24,
+      "bay": 2.6,
+      "color": "#f2f2ee"
+    }
+  ],
+  "routes": [
+    {
+      "id": "park-square",
+      "name": "Z parku na námestie",
+      "from": "park",
+      "to": "square"
+    }
+  ]
+}

@@ -27,13 +27,24 @@
       const [u, v] = g.toCanvas(s.x, s.z), su = R * g.sx, sv = R * g.sz;
       c.fillStyle = '#b9b49c'; c.fillRect(0, 0, W, W);
       c.drawImage(g.cv, u - su, v - sv, su * 2, sv * 2, 0, 0, W, W);
+      this.line(c, (cu, cv) => [(cu - u + su) * W / (2 * su), (cv - v + sv) * W / (2 * sv)], 4);
       this.arrow(c, W / 2, W / 2, s.heading, 9);
     }
     drawBig(s) {
       const c = this.bctx, g = this.ground, W = this.big.width = innerWidth, H = this.big.height = innerHeight;
       const k = Math.min(W / g.cv.width, H / g.cv.height) * 0.95, ox = (W - g.cv.width * k) / 2, oy = (H - g.cv.height * k) / 2;
       c.fillStyle = 'rgba(10,14,20,0.85)'; c.fillRect(0, 0, W, H); c.drawImage(g.cv, ox, oy, g.cv.width * k, g.cv.height * k);
+      this.line(c, (cu, cv) => [ox + cu * k, oy + cv * k], 3);
       const [u, v] = g.toCanvas(s.x, s.z); this.arrow(c, ox + u * k, oy + v * k, s.heading, 11);
+    }
+    // the active route (set by main.js) as a line; map = ground-canvas coords -> screen coords
+    line(c, map, width) {
+      if (!this.route) return;
+      c.save(); c.beginPath();
+      this.route.forEach(([x, z], i) => { const [a, b] = map(...this.ground.toCanvas(x, z)); if (i) c.lineTo(a, b); else c.moveTo(a, b); });
+      c.lineJoin = 'round'; c.lineCap = 'round';
+      c.strokeStyle = '#ffffff'; c.lineWidth = width + 3; c.stroke();
+      c.strokeStyle = '#0aa8d8'; c.lineWidth = width; c.stroke(); c.restore();
     }
     arrow(c, x, y, th, r) {
       c.save(); c.translate(x, y); c.rotate(-th + Math.PI);     // heading: (sin th, cos th) in x east / z south

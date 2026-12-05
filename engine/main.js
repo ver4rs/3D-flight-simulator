@@ -31,6 +31,9 @@
     const trees = new CE.TreeField(scene, hf);
     const scattered = trees.scatter(city.areas, CE.Q.trees);
     const world = new CE.World(scene, city, hf, ground, trees, cityId);
+    // hand-made landmarks and routes are optional (only cities with a landmarks.json have them)
+    await CE.loadScript(`cities/${cityId}/data/landmarks.js`).catch(() => null);
+    const marks = new CE.Landmarks(scene, hf, window.CITY_DATA.landmarks);
 
     const sp = meta.spawn || { x: 0, z: 0 };
     const first = world.nearestKeys(sp.x, sp.z, 2);
@@ -41,14 +44,18 @@
     const car = new CE.Car('hatch', road.x, road.z, road.th, hf);
     scene.add(car.mesh);
     const input = new CE.Input(), rig = new CE.CameraRig(camera, hf), hud = new CE.Hud(ground, hf);
+    const putCar = (x, z, th) => { car.x = x; car.z = z; car.th = th; car.vx = car.vz = car.vy = 0; car.air = false; car.y = car.groundAt(x, z, 1e4); };
+    let arrived = false;
     let toast = 0;
     const msg = (t, s = 1.6) => { $('toast').textContent = t; $('toast').style.opacity = 1; toast = s; };
     CE.bus.on('world-ready', st => msg(`Mesto hotové: ${st.buildings} budov, ${st.roads} ciest`, 3));
-    window.CE.debug = { scene, camera, renderer, car, world, hf, ground, trees, sky, rig, input, scattered };
+    window.CE.debug = { scene, camera, renderer, car, world, hf, ground, trees, sky, rig, input, scattered, marks };
 
     status('Hotovo', 1);
     $('loading').style.display = 'none'; $('hud').style.display = 'block';
-    msg('WASD jazda · Space ručná brzda · C kamera · V dron · M mapa · R na cestu · T čas', 5);
+    const extra = marks.routes.length ? ' · N trasa' : '';
+    const jumps = marks.data.places.filter(p => p.key).map(p => ` · ${p.key.replace('Key', '')} ${p.name}`).join('');
+    msg(`WASD jazda · Space ručná brzda · C kamera · V dron · M mapa · R na cestu · T čas${extra}${jumps}`, 6);
 
     let last = performance.now();
     function frame(now) {
@@ -60,7 +67,24 @@
       if (input.took('KeyM')) hud.toggleMap();
       if (input.took('KeyR')) {
         const r = CE.nearestRoad(car.x, car.z, 600);
-        if (r) { car.x = r.x; car.z = r.z; car.th = r.th; car.vx = car.vz = car.vy = 0; car.air = false; car.y = car.groundAt(r.x, r.z, 1e4); msg('Späť na cestu'); }
+        if (r) { putCar(r.x, r.z, r.th); msg('Späť na cestu'); }
+      }
+      // jump to a named place (its key from landmarks.json); its route, if one starts there, switches on
+      for (const p of marks.data.places) if (p.key && input.took(p.key)) {
+        const route = marks.routes.find(r => r.pts.length > 1 && Math.hypot(r.pts[0][0] - p.x, r.pts[0][1] - p.z) < 150);
+        if (route) {
+          const [a, b] = route.pts; putCar(a[0], a[1], Math.atan2(b[0] - a[0], b[1] - a[1]));
+          marks.setActive(route); hud.route = route.pts; arrived = false;
+          msg(`${p.name} · trasa: ${route.name} (${(route.len / 1000).toFixed(1)} km) · N skryje trasu`, 4);
+        } else {
+          const r = CE.nearestRoad(p.x, p.z, 300) || { x: p.x, z: p.z, th: 0 }; putCar(r.x, r.z, r.th); msg(p.name);
+        }
+        if (rig.drone.on) rig.toggleDrone();
+      }
+      if (input.took('KeyN') && marks.routes.length) {
+        const on = marks.setActive(marks.active ? null : marks.routes[0]);
+        hud.route = on ? on.pts : null; arrived = false;
+        msg(on ? `Trasa: ${on.name} (${(on.len / 1000).toFixed(1)} km)` : 'Trasa skrytá');
       }
       // simulation
       car.input = rig.drone.on ? { thr: 0, brk: 1, steer: 0, hb: 0 } : input.drive();
@@ -75,8 +99,15 @@
       scene.fog.near = 400 + agl * 2; scene.fog.far = CE.Q.fogFar + agl * 4;
       if (toast > 0 && (toast -= dt) <= 0) $('toast').style.opacity = 0;
       const fx = rig.drone.on ? rig.drone.x : car.x, fz = rig.drone.on ? rig.drone.z : car.z;
+      let street = CE.streetAt(fx, fz) || '';
+      const left = marks.remaining(fx, fz);
+      if (left) {
+        const goal = marks.place(marks.active.to);
+        street = `${street}${street ? ' · ' : ''}${goal ? goal.name : 'cieľ'} ${left.left < 1000 ? Math.round(left.left / 10) * 10 + ' m' : (left.left / 1000).toFixed(1) + ' km'}`;
+        if (left.left < 30 && left.off < 30 && !arrived) { arrived = true; msg(`Cieľ: ${goal ? goal.name : marks.active.name}`, 4); }
+      }
       hud.update(dt, {
-        speed: car.speed, drone: rig.drone.on, street: CE.streetAt(fx, fz), x: fx, z: fz,
+        speed: car.speed, drone: rig.drone.on, street, x: fx, z: fz,
         heading: rig.drone.on ? rig.drone.yaw : car.th, alt: (rig.drone.on ? rig.drone.y : car.y) + hf.base,
         clock: sky.label(), tiles: world.built < world.total ? `dlaždice ${world.built}/${world.total}` : `${world.total} km²`
       });

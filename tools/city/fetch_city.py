@@ -35,6 +35,8 @@ import urllib.parse
 import urllib.request
 import zlib
 
+import landmarks
+
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
 USER_AGENT = 'CityEngineBake/1.0 (offline data preparation)'
 OVERPASS = ['https://overpass-api.de/api/interpreter', 'https://overpass.kumi.systems/api/interpreter']
@@ -732,7 +734,7 @@ def bake_osm(cfg, proj, area, cache, offline, tiles_wanted):
 
 
 # ================================================================ hand-made facades
-FACADE_KEYS = ('c', 't', 'g', 'rc', 'fl', 's')
+FACADE_KEYS = ('c', 't', 'g', 'rc', 'fl', 's', 'h', 'rf')
 
 
 def apply_facades(city_dir, tiles):
@@ -773,7 +775,8 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('city', help='folder name in cities/')
     ap.add_argument('--offline', action='store_true', help='only re-bake from the cached downloads')
-    ap.add_argument('--facades', action='store_true', help='only re-apply facades.json to the baked tiles (seconds)')
+    ap.add_argument('--facades', action='store_true',
+                    help='only re-apply facades.json and landmarks.json to the baked data (seconds)')
     args = ap.parse_args()
 
     city_dir = os.path.join(ROOT, 'cities', args.city)
@@ -789,6 +792,10 @@ def main():
         for k, v in tiles.items():
             write_js(os.path.join(out, f'tile_{k}.js'), header, f'.tiles["{k}"]', v)
         print(f'{n} buildings got hand-made facades from facades.json')
+        cfg_proj = Projection(cfg['center']['lat'], cfg['center']['lon'])
+        lm = landmarks.bake(city_dir, out, cfg_proj)
+        if lm:
+            print(f'landmarks.json: {lm}')
         return 0
 
     proj = Projection(cfg['center']['lat'], cfg['center']['lon'])
@@ -826,6 +833,9 @@ def main():
     for k, v in tiles.items():
         total += write_js(os.path.join(out, f'tile_{k}.js'), header, f'.tiles["{k}"]', v)
     print(f'    city.js {size / 1e6:.1f} MB, all data {total / 1e6:.1f} MB -> {os.path.relpath(out, ROOT)}')
+    lm = landmarks.bake(city_dir, out, proj)
+    if lm:
+        print(f'    landmarks.json: {lm}')
 
 
 if __name__ == '__main__':
