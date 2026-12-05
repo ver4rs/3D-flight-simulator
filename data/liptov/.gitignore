@@ -2,3 +2,5 @@
 ortho.jpg
 terrain.bin
 buildings.json
+# Orthophotos of the town demo (tools/build_liptov_town.py), ~80 MB: rebuilt, not versioned.
+town/ortho/
