@@ -235,6 +235,7 @@ viewer.scene.globe.depthTestAgainstTerrain = true;
 DemoFlight.startFlight(viewer, {
   source: 'C · ZBGIS orthophoto + DMR 5.0',
   start: { lon: 19.660, lat: 49.055, height: 950, heading: 320, pitch: -12 },
+  ready: () => viewer.scene.globe.tilesLoaded,
   groundHeight: (carto) => viewer.scene.globe.getHeight(carto),
   status: () => `terrain requests ${dmrRunning + dmrQueue.length}${dmrFailed ? ` (${dmrFailed} failed)` : ''}`,
 });

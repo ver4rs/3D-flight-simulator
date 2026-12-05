@@ -104,20 +104,11 @@ async function start(key) {
 
   DemoFlight.startFlight(viewer, {
     source: 'A · Google Photorealistic 3D Tiles',
-    start: startFromUrl({ lon: 19.660, lat: 49.055, height: 950, heading: 320, pitch: -12 }),
-    groundHeight,
+    start: { lon: 19.660, lat: 49.055, height: 950, heading: 320, pitch: -12 },
+    ready: () => tileset.tilesLoaded,
+  groundHeight,
     status: () => (tileset.tilesLoaded ? 'tiles loaded' : 'loading tiles…'),
   });
-}
-
-/** Optional start override, e.g. ?lon=17.1&lat=48.14&height=400&heading=90&pitch=-15 */
-function startFromUrl(fallback) {
-  const q = new URLSearchParams(location.search);
-  const start = { ...fallback };
-  for (const k of Object.keys(start)) {
-    if (q.has(k) && Number.isFinite(+q.get(k))) start[k] = +q.get(k);
-  }
-  return start;
 }
 
 const savedKey = localStorage.getItem(KEY_STORAGE);

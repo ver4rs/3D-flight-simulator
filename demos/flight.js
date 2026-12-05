@@ -11,6 +11,8 @@
   const G = 9.81;
   const GEOID_OFFSET = 42.5;                     // ellipsoid minus sea level around Liptov, metres
   const MIN_CLEARANCE = 15;                      // metres above the ground the camera may get
+  const MAX_LIFT = 60;                           // m/s the ground check may push the camera up
+  const SETTLE_MS = 1500;                        // let the first tiles arrive before flying
   const MAX_BANK = Cesium.Math.toRadians(40);
   const PITCH_RATE = Cesium.Math.toRadians(25);  // per second at full input
   const MAX_PITCH = Cesium.Math.toRadians(60);
@@ -22,22 +24,28 @@
    * @param {object} opts.start  {lon, lat, height, heading, pitch} in degrees / ellipsoidal metres
    * @param {function(Cesium.Cartographic): (number|undefined)} opts.groundHeight
    * @param {string} opts.source  label shown in the HUD
+   * @param {function(): boolean} [opts.ready]  true once the scenery under the start is loaded;
+   *        until then the camera waits, because heights from coarse tiles would trip the ground check
    */
   function startFlight(viewer, opts) {
     const scene = viewer.scene;
     const camera = viewer.camera;
     const keys = new Set();
-    const state = { pos: null, heading: 0, pitch: 0, roll: 0, speedIdx: 2, paused: false, mouse: false };
+    const state = { pos: null, heading: 0, pitch: 0, roll: 0, speedIdx: 2, paused: false, mouse: false, waiting: true };
     const scratchEnu = new Cesium.Matrix4();
     const scratchDir = new Cesium.Cartesian3();
     const scratchCarto = new Cesium.Cartographic();
 
+    const start = startFromUrl(opts.start);
+
     function reset() {
-      const s = opts.start;
+      const s = start;
       state.pos = Cesium.Cartesian3.fromDegrees(s.lon, s.lat, s.height);
       state.heading = Cesium.Math.toRadians(s.heading);
       state.pitch = Cesium.Math.toRadians(s.pitch);
       state.roll = 0;
+      state.waiting = true;
+      state.resetAt = performance.now();
       applyCamera();
     }
 
@@ -69,6 +77,10 @@
       const dt = Math.min((now - last) / 1000, 0.1);
       last = now;
       if (state.mouse || state.paused) return;
+      if (state.waiting) {
+        if (now - state.resetAt < SETTLE_MS || (opts.ready && !opts.ready())) return;
+        state.waiting = false;
+      }
 
       const speed = SPEEDS[state.speedIdx];
       const bankInput = axis('left', 'right');
@@ -92,7 +104,8 @@
       const carto = Cesium.Cartographic.fromCartesian(state.pos, Cesium.Ellipsoid.WGS84, scratchCarto);
       const ground = opts.groundHeight(carto);
       if (ground !== undefined && carto.height < ground + MIN_CLEARANCE) {
-        carto.height = ground + MIN_CLEARANCE;
+        // Rise smoothly: a single wrong height from a coarse tile must not throw the camera up.
+        carto.height = Math.min(ground + MIN_CLEARANCE, carto.height + MAX_LIFT * dt + speed * dt);
         state.pos = Cesium.Cartographic.toCartesian(carto);
         state.pitch = Math.max(state.pitch, 0);
       }
@@ -138,7 +151,7 @@
       const carto = camera.positionCartographic;
       const ground = opts.groundHeight(carto);
       const agl = ground === undefined ? '–' : Math.round(carto.height - ground) + ' m';
-      const mode = state.mouse ? 'MOUSE' : state.paused ? 'PAUSED' : 'FLYING';
+      const mode = state.mouse ? 'MOUSE' : state.paused ? 'PAUSED' : state.waiting ? 'LOADING' : 'FLYING';
       hud.textContent =
         `${opts.source}\n` +
         `${mode}  ${Math.round(SPEEDS[state.speedIdx] * 3.6)} km/h\n` +
@@ -146,9 +159,20 @@
         `${fps} fps${opts.status ? '  ·  ' + opts.status() : ''}`;
     });
 
+    window.DemoFlight.debug = { viewer, state, start };   // handle for inspecting from the console
     scene.screenSpaceCameraController.enableInputs = false;
     scene.preRender.addEventListener(step);
     reset();
+  }
+
+  /** Optional start override from the page URL, e.g. ?lon=17.1&lat=48.14&height=400&heading=90&pitch=-15 */
+  function startFromUrl(fallback) {
+    const q = new URLSearchParams(location.search);
+    const start = { ...fallback };
+    for (const k of Object.keys(start)) {
+      if (q.has(k) && Number.isFinite(+q.get(k))) start[k] = +q.get(k);
+    }
+    return start;
   }
 
   window.DemoFlight = { startFlight, GEOID_OFFSET };
