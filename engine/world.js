@@ -24,7 +24,7 @@
       for (const w of d.r) { roads.addRoad(w); if (++n % 40 === 0) yield; }
       for (const w of d.rl) { roads.addRail(w); if (++n % 40 === 0) yield; }
       for (const b of d.b) {
-        houses.add(b); this.ground.paintPoly(b.p, b.ho, '#9d978c');
+        houses.add(b); this.ground.paintPoly(b.p, b.yd ? (b.ho || []).concat(b.yd) : b.ho, '#9d978c');
         if (++n % 30 === 0) yield;
       }
       for (let i = 0; i < d.tr.length; i += 2) this.trees.add(d.tr[i], d.tr[i + 1], 'leaf', 0.8 + CE.hash2(i, 1) * 0.5);

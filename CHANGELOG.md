@@ -6,6 +6,55 @@ Postup a pozadie sú v [TUTORIAL_MESTO.md](TUTORIAL_MESTO.md).
 
 ---
 
+## [0.3.0] – 2026-12-05 · Skutočné fasády na Námestí osloboditeľov
+
+### Pridané
+- `cities/liptovsky-mikulas/facades.json`: ručný popis 29 budov okolo námestia (podľa OSM ID): farba fasády, farba šambrán
+  a ríms, farba prízemia, farba strechy, počet podlaží a štýl. Napríklad ružový dom č. 33, múzeum Janka Kráľa s arkádami,
+  Pongrácovská kúria, modrý dom č. 14, ružový dom č. 20 so zelenou strechou, kostol sv. Mikuláša.
+- Farby a podlažia som odhadol okom zo Street View (Google, snímky z 6/2014), ktorý slúžil len ako vizuálna predloha.
+  Do hry sa nedostala žiadna fotka ani výrez, fasády sú stále kreslené shaderom. Severnú stranu námestia (č. 3–6)
+  som videl len na rozmazanej fotosfére, tam sú farby menej isté. Priradenie farby ku konkrétnemu OSM pôdorysu môže byť pri
+  úzkych domoch posunuté o jeden dom.
+- Engine: fasádny shader má nové atribúty `ftrim` (farba šambrán) a `fgnd` (farba prízemia); `fl` nastaví výšku podlaží
+  tak, aby počet radov okien sedel. Ručné farby sa nezmäkčujú ako farby z OSM tagov.
+- `fetch_city.py --facades`: len znova aplikuje `facades.json` na hotové dlaždice (sekundy, bez lidaru a internetu).
+  Plný bake ho aplikuje tiež.
+
+### Ako pridať ďalšie budovy
+1. Nájsť OSM ID budovy (napr. na openstreetmap.org → „Preskúmať prvky“ alebo v `.cache/osm-*.json`).
+2. Pridať riadok do `facades.json`, napr. `"118281648": { "n": "33", "c": "#e8aaa8", "t": "#ffffff", "fl": 2 }`.
+3. `/usr/bin/python3 tools/city/fetch_city.py liptovsky-mikulas --facades` a obnoviť stránku.
+
+### Známe obmedzenia
+- Mansardy s vikiermi, arkády, štíty a ornamenty sa zatiaľ kreslia len farbou, nie tvarom.
+
+---
+
+## [0.2.1] – 2026-12-05 · Strechy okolo dvorov a presnejšie zarovnanie budov
+
+### Pridané
+- **Strecha okolo dvora** (nový model `ring` v `tools/city/lidar.py`, kód tvaru 5): výška strechy rastie so vzdialenosťou
+  od najbližšej steny (vonkajšej aj dvorovej), `rh × min(1, d / rw)`. Každé krídlo tak dostane valbovú strechu s hrebeňom
+  v strede, aj okolo dvora a pri pôdorysoch v tvare L a U. Model sa skúša pre budovy s dvorom a nepravidelné pôdorysy (výplň obdĺžnika pod 80 %).
+- Engine (`ringRoof` v `engine/buildings.js`): strecha sa vytrianguluje s dvorom a zjemní na ~1,2 m, každý vrchol dostane výšku podľa modelu.
+- **Dvory z lidaru**: v OSM sú bloky v centre často nakreslené ako plný pôdorys. Skupina nízkych bodov (zem) vnútri budovy,
+  ktorá sa nedotýka okraja, sa vyreže ako dvor (`yd` v dátach). Dvor má vnútorné fasády a na mape aj na zemi je vidieť.
+- **Zarovnanie každej budovy zvlášť**: ak pôdorys po posune dlaždice ešte stojí sčasti na zemi (pod 92 % plochy nad 2 m),
+  hľadá sa ďalší posun do 4 m, pri ktorom stojí na budove najviac jeho plochy. Napríklad budova OSM 118281658 tak namiesto
+  plochej strechy dostala správnu sedlovú (odkvap 8,9 m, hrebeň 13 m).
+
+### Výsledok pre Mikuláš
+- 8 648 z 8 976 budov zmeraných (predtým 8 547): 4 487 plochých, 1 999 sedlových, 442 valbových, 214 ihlanových,
+  1 342 pultových a 164 striech okolo dvora. Odhad z OSM ostal pri 328 budovách.
+- Bake trvá ~7 minút (dorovnávanie každej budovy); `--facades` (nižšie) prepíše len fasády za pár sekúnd.
+
+### Známe obmedzenia
+- Veľké bloky so zloženou strechou (viac úrovní, rôzne výšky krídel v jednom OSM pôdoryse) ostávajú ploché v strednej výške.
+  Riešením by bolo rozdeliť ich na časti (`building:part`) v OSM alebo podľa výšok z lidaru.
+
+---
+
 ## [0.2.0] – 2026-12-05 · Skutočné budovy z lidaru a pouličné objekty
 
 ### Pridané

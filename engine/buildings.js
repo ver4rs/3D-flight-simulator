@@ -27,8 +27,9 @@ void facade(inout vec3 col, out vec3 em){
   vec2 w = max(fwidth(uv), vec2(1e-4)) * 0.8;
   float detail = 1. - smoothstep(0.12, 0.45, max(w.x, w.y));                                // fade the grid out far away (no shimmering)
   float r = fh(cell + vec2(seed * 7.0, seed * 13.0)), ground = 1. - step(1., uv.y);
+  if (vGnd.x >= 0. && ground > 0.5) col = vGnd;                                           // hand-made: ground-floor colour
   vec3 glass = mix(vec3(0.08, 0.11, 0.15), vec3(0.42, 0.52, 0.62), clamp(f.y * 1.2 - 0.1, 0., 1.));
-  vec3 frameCol = vec3(0.93, 0.91, 0.86);
+  vec3 frameCol = vTrim.x >= 0. ? vTrim : vec3(0.93, 0.91, 0.86);
   float win = 0., frm = 0., avg = 0.25;
   if (style < 0.5) {                                   // historic: tall windows with frames, shop fronts on the ground floor
     if (ground > 0.5) { win = bx(f, vec2(0.12, 0.06), vec2(0.88, 0.82), w); frm = bx(f, vec2(0.08, 0.03), vec2(0.92, 0.86), w) - win; col *= 0.86; }
@@ -63,10 +64,10 @@ void facade(inout vec3 col, out vec3 em){
     m.onBeforeCompile = sh => {
       sh.uniforms.uNight = U.uNight;
       sh.vertexShader = sh.vertexShader
-        .replace('#include <common>', '#include <common>\nattribute vec2 fuv; attribute vec3 fsty; varying vec2 vFuv; varying vec3 vFsty; varying vec3 vWPos;')
-        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvFuv = fuv; vFsty = fsty; vWPos = (modelMatrix * vec4(position, 1.0)).xyz;');
+        .replace('#include <common>', '#include <common>\nattribute vec2 fuv; attribute vec3 fsty; attribute vec3 ftrim; attribute vec3 fgnd; varying vec2 vFuv; varying vec3 vFsty; varying vec3 vWPos; varying vec3 vTrim; varying vec3 vGnd;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvFuv = fuv; vFsty = fsty; vTrim = ftrim; vGnd = fgnd; vWPos = (modelMatrix * vec4(position, 1.0)).xyz;');
       sh.fragmentShader = sh.fragmentShader
-        .replace('#include <common>', '#include <common>\nuniform float uNight; varying vec2 vFuv; varying vec3 vFsty; varying vec3 vWPos;\n' + FACADE_GLSL)
+        .replace('#include <common>', '#include <common>\nuniform float uNight; varying vec2 vFuv; varying vec3 vFsty; varying vec3 vWPos; varying vec3 vTrim; varying vec3 vGnd;\n' + FACADE_GLSL)
         .replace('#include <color_fragment>', '#include <color_fragment>\nvec3 facadeEm; facade(diffuseColor.rgb, facadeEm);')
         .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += facadeEm * uNight;');
     };
@@ -83,6 +84,10 @@ void facade(inout vec3 col, out vec3 em){
     return ins;
   };
   CE.pointInRing = pointInRing;
+  const NONE = [-1, -1, -1];
+  const colorArr = h => { const c = new THREE.Color(h); return [c.r, c.g, c.b]; };
+  // hand-made facades (they carry a trim colour) keep their exact colours; OSM colour tags get softened
+  const tagColor = (b, v) => !v ? null : b.t ? new THREE.Color(v) : CE.softColor(v);
 
   /* Roof models, the same table as tools/city/lidar.py (roof_planes): 0 flat, 1 gabled, 2 hipped, 3 pyramidal,
      4 skillion. Planes [a, b, c] in the footprint frame (u along the ridge, v across, half sizes L, W);
@@ -109,10 +114,15 @@ void facade(inout vec3 col, out vec3 em){
   /* Builder: collects the triangles of every building in one tile, then produces one mesh.
      Also registers wall segments for collisions (CE.walls). */
   CE.BuildingBuilder = class {
-    constructor(hf) { this.hf = hf; this.pos = []; this.nor = []; this.col = []; this.fuv = []; this.fsty = []; }
+    constructor(hf) { this.hf = hf; this.pos = []; this.nor = []; this.col = []; this.fuv = []; this.fsty = []; this.ftrim = []; this.fgnd = []; this.trim = NONE; this.gnd = NONE; }
+    // hand-made facade colours of the building being added (cities/<id>/facades.json); NONE = style defaults
+    look(b) { this.trim = b.t ? colorArr(b.t) : NONE; this.gnd = b.g ? colorArr(b.g) : NONE; }
     tri(a, b, c, n, col, uvA, uvB, uvC, sty) {
       this.pos.push(...a, ...b, ...c);
-      for (let k = 0; k < 3; k++) { this.nor.push(n[0], n[1], n[2]); this.col.push(col.r, col.g, col.b); this.fsty.push(sty[0], sty[1], sty[2]); }
+      for (let k = 0; k < 3; k++) {
+        this.nor.push(n[0], n[1], n[2]); this.col.push(col.r, col.g, col.b); this.fsty.push(sty[0], sty[1], sty[2]);
+        this.ftrim.push(this.trim[0], this.trim[1], this.trim[2]); this.fgnd.push(this.gnd[0], this.gnd[1], this.gnd[2]);
+      }
       this.fuv.push(uvA[0], uvA[1], uvB[0], uvB[1], uvC[0], uvC[1]);
     }
     // triangle with its own face normal, flipped so it faces up (roofs)
@@ -134,14 +144,15 @@ void facade(inout vec3 col, out vec3 em){
     add(b) {
       const hf = this.hf, p = b.p, holes = b.ho || [], n = p.length / 2, style = b.s;
       if (n < 3) return;
+      this.look(b);
       let gMin = Infinity, gSum = 0;
       for (let i = 0; i < p.length; i += 2) { const g = hf.sample(p[i], p[i + 1]); gMin = Math.min(gMin, g); gSum += g; }
       const gAvg = gSum / n, bottom = gMin - 0.6 + (b.mh || 0), top = gAvg + b.h;
       if (b.rs !== undefined) return this.addMeasured(b, gAvg, bottom, top);
       const rnd = CE.hashId(b.id), seed = Math.floor(rnd * 97);
-      const wallCol = CE.softColor(b.c) || PALETTE[style][Math.floor(rnd * PALETTE[style].length)];
+      const wallCol = tagColor(b, b.c) || PALETTE[style][Math.floor(rnd * PALETTE[style].length)];
       const pitched = b.rf === 1 && !holes.length && n <= 12;
-      const roofCol = CE.softColor(b.rc) || (pitched ? ROOF_PITCHED : ROOF_FLAT)[Math.floor(CE.hash2(b.id, 3) * (pitched ? 7 : 4))];
+      const roofCol = tagColor(b, b.rc) || (pitched ? ROOF_PITCHED : ROOF_FLAT)[Math.floor(CE.hash2(b.id, 3) * (pitched ? 7 : 4))];
       const sty = [style, seed, 1], bay = BAY[style], fl = FLOOR[style];
 
       for (const [ring, isHole] of [[p, false], ...holes.map(h => [h, true])]) {
@@ -167,14 +178,16 @@ void facade(inout vec3 col, out vec3 em){
        roof surface along every edge (they are split where the active plane changes), so gables, hips and
        irregular footprints close without gaps. */
     addMeasured(b, gAvg, bottom, top) {
-      const p = b.p, holes = b.ho || [], style = b.s, rnd = CE.hashId(b.id), seed = Math.floor(rnd * 97);
-      const wallCol = CE.softColor(b.c) || PALETTE[style][Math.floor(rnd * PALETTE[style].length)];
-      const pitched = b.rs > 0 && b.rh > 0 && !holes.length;
-      const roofCol = CE.softColor(b.rc) || (pitched ? ROOF_PITCHED : ROOF_FLAT)[Math.floor(CE.hash2(b.id, 3) * (pitched ? 7 : 4))];
-      const sty = [style, seed, 1], bay = BAY[style], fl = FLOOR[style];
+      // b.yd: courtyards found in the lidar (cut out like OSM inner rings)
+      const p = b.p, holes = (b.ho || []).concat(b.yd || []), style = b.s, rnd = CE.hashId(b.id), seed = Math.floor(rnd * 97);
+      const wallCol = tagColor(b, b.c) || PALETTE[style][Math.floor(rnd * PALETTE[style].length)];
+      const ring = b.rs === 5 && b.rh > 0 && b.rw > 0;                    // roof round a courtyard / L / U shape
+      const pitched = ring || (b.rs > 0 && b.rh > 0 && !holes.length);
+      const roofCol = tagColor(b, b.rc) || (pitched ? ROOF_PITCHED : ROOF_FLAT)[Math.floor(CE.hash2(b.id, 3) * (pitched ? 7 : 4))];
+      const sty = [style, seed, 1], bay = BAY[style], fl = b.fl ? Math.max(2.4, (top - gAvg) / b.fl) : FLOOR[style];
       // roof planes as linear functions of world x, z:  P(x, z) = A x + B z + C
       let planes = [[0, 0, 0]], rh = 0;
-      if (pitched) {
+      if (pitched && !ring) {
         const c = Math.cos(b.ra), s = Math.sin(b.ra);
         let u0 = Infinity, u1 = -Infinity, v0 = Infinity, v1 = -Infinity;
         for (let i = 0; i < p.length; i += 2) {
@@ -217,6 +230,7 @@ void facade(inout vec3 col, out vec3 em){
         }
       }
       if (!pitched) { this.flatRoof(p, holes, top, roofCol, seed); return; }
+      if (ring) { this.ringRoof(p, holes, top, b.rh, b.rw, roofCol, seed); return; }
       // one roof face per plane: the footprint clipped to where that plane is the lowest one
       const rsty = [0, seed, 0];
       planes.forEach((P, m) => {
@@ -237,6 +251,37 @@ void facade(inout vec3 col, out vec3 em){
           this.upTri([a.x, Y(a), a.y], [bb.x, Y(bb), bb.y], [c.x, Y(c), c.y], roofCol, rsty);
         }
       });
+    }
+
+    /* Ring roof (lidar model "skeleton"): height rises with the distance to the nearest wall, rh * min(1, d / rw),
+       so every wing gets a hipped roof with its ridge down the middle, also round courtyards. The surface is
+       not planar, so the triangulated footprint is subdivided to ~1.2 m and every vertex gets its height. */
+    ringRoof(p, holes, top, rh, rw, col, seed) {
+      const V = r => { const a = []; for (let i = 0; i < r.length; i += 2) a.push(new THREE.Vector2(r[i], r[i + 1])); return a; };
+      const contour = V(p), hv = holes.map(V), rings = [p, ...holes];
+      let faces; try { faces = THREE.ShapeUtils.triangulateShape(contour, hv); } catch (e) { return; }
+      const all = contour.concat(...hv), sty = [0, seed, 0], cache = new Map();
+      const H = (x, z) => {
+        const key = Math.round(x * 20) + ',' + Math.round(z * 20); let y = cache.get(key);
+        if (y === undefined) {
+          let d = Infinity;
+          for (const r of rings) for (let i = 0; i < r.length; i += 2) {
+            const j = (i + 2) % r.length; d = Math.min(d, CE.segDist(x, z, r[i], r[i + 1], r[j], r[j + 1]));
+          }
+          y = top + rh * Math.min(1, d / rw); cache.set(key, y);
+        }
+        return y;
+      };
+      for (const f of faces) {
+        const A = all[f[0]], B = all[f[1]], Cc = all[f[2]];
+        const edge = Math.max(A.distanceTo(B), B.distanceTo(Cc), Cc.distanceTo(A)), n = Math.min(24, Math.max(1, Math.ceil(edge / 1.2)));
+        // barycentric grid: point (i, j) = A + (B - A) i / n + (C - A) j / n
+        const P = (i, j) => { const x = A.x + (B.x - A.x) * i / n + (Cc.x - A.x) * j / n, z = A.y + (B.y - A.y) * i / n + (Cc.y - A.y) * j / n; return [x, H(x, z), z]; };
+        for (let j = 0; j < n; j++) for (let i = 0; i + j < n; i++) {
+          this.upTri(P(i, j), P(i + 1, j), P(i, j + 1), col, sty);
+          if (i + j + 1 < n) this.upTri(P(i + 1, j), P(i + 1, j + 1), P(i, j + 1), col, sty);
+        }
+      }
     }
 
     flatRoof(p, holes, y, col, seed) {
@@ -290,6 +335,8 @@ void facade(inout vec3 col, out vec3 em){
       g.setAttribute('color', new THREE.Float32BufferAttribute(this.col, 3));
       g.setAttribute('fuv', new THREE.Float32BufferAttribute(this.fuv, 2));
       g.setAttribute('fsty', new THREE.Float32BufferAttribute(this.fsty, 3));
+      g.setAttribute('ftrim', new THREE.Float32BufferAttribute(this.ftrim, 3));
+      g.setAttribute('fgnd', new THREE.Float32BufferAttribute(this.fgnd, 3));
       g.computeBoundingSphere();
       const m = new THREE.Mesh(g, material); m.castShadow = true; m.receiveShadow = true; m.renderOrder = 1;
       return m;

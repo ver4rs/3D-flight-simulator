@@ -238,8 +238,10 @@ class Raster:
 # Roof models (Strategy). Each is "min of planes" in the footprint's oriented frame (u along `ra`, v across),
 # P = a*u + b*v + c, dimensionless; roof height above the eave = rh * min(P). engine/buildings.js uses the
 # same table (CE.ROOF_PLANES), so the walls and roof planes it builds are exactly the fitted surface.
-FLAT, GABLED, HIPPED, PYRAMIDAL, SKILLION = range(5)
-SHAPE_NAMES = ['flat', 'gabled', 'hipped', 'pyramidal', 'skillion']
+FLAT, GABLED, HIPPED, PYRAMIDAL, SKILLION, SKELETON = range(6)
+SHAPE_NAMES = ['flat', 'gabled', 'hipped', 'pyramidal', 'skillion', 'ring']
+# SKELETON is not a plane model: the roof rises with the distance d to the nearest wall (outer or courtyard),
+# rh * min(1, d / rw). That is a hipped roof running round any footprint: courtyard blocks, L and U shapes.
 
 
 def roof_planes(shape, half_l, half_w):
@@ -281,6 +283,54 @@ def long_axis(poly):
     return best[1] if best else 0.0
 
 
+def boundary_distance(x, z, rings):
+    """Distance from a point to the nearest edge of any ring (flat [x, z, ...] lists)."""
+    best = 1e18
+    for r in rings:
+        n = len(r) // 2
+        for i in range(n):
+            ax, az = r[i * 2], r[i * 2 + 1]
+            bx, bz = r[(i + 1) % n * 2], r[(i + 1) % n * 2 + 1]
+            ex, ez = bx - ax, bz - az
+            l2 = ex * ex + ez * ez or 1e-9
+            t = max(0.0, min(1.0, ((x - ax) * ex + (z - az) * ez) / l2))
+            d = (x - ax - ex * t) ** 2 + (z - az - ez * t) ** 2
+            if d < best:
+                best = d
+    return math.sqrt(best)
+
+
+def convex_hull(points):
+    pts = sorted(set(points))
+    if len(pts) < 3:
+        return pts
+    cross = lambda o, a, b: (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0])
+    lo, hi = [], []
+    for p in pts:
+        while len(lo) >= 2 and cross(lo[-2], lo[-1], p) <= 0:
+            lo.pop()
+        lo.append(p)
+    for p in reversed(pts):
+        while len(hi) >= 2 and cross(hi[-2], hi[-1], p) <= 0:
+            hi.pop()
+        hi.append(p)
+    return lo[:-1] + hi[:-1]
+
+
+def point_in_ring(x, z, r):
+    ins = False
+    n = len(r) // 2
+    for i in range(n):
+        xi, zi, xj, zj = r[i * 2], r[i * 2 + 1], r[(i - 1) % n * 2], r[(i - 1) % n * 2 + 1]
+        if (zi > z) != (zj > z) and x < (xj - xi) * (z - zi) / (zj - zi) + xi:
+            ins = not ins
+    return ins
+
+
+def ring_area(r):
+    return abs(sum(r[i] * r[(i + 3) % len(r)] - r[(i + 2) % len(r)] * r[i + 1] for i in range(0, len(r), 2))) / 2
+
+
 def _fit(fs, zs, flat):
     """z = e + r * f by least squares with two trimming passes; returns (e, r, score)."""
     idx = list(range(len(zs)))
@@ -320,7 +370,7 @@ class RoofFitter:
         log(f'    lidar {self.dsm.w} x {self.dsm.h} m, local->S-JTSK fit residual {self.to_k.residual:.2f} m')
 
     def pixels(self, rings, raw=False):
-        """Pixel centres (local x, z, surface, ground) inside the footprint (even-odd over outer ring and holes),
+        """Pixel centres (local x, z, surface, ground, column, row) inside the footprint (even-odd over outer ring and holes),
         without the outermost pixel ring (it mixes roof and ground)."""
         r = self.dsm
         kr = [[self.to_k(x, z) for x, z in zip(ring[0::2], ring[1::2])] for ring in rings]
@@ -357,7 +407,7 @@ class RoofFitter:
             k = j * r.w + i
             s, g = self.dsm.v[k], self.dtm.v[k]
             if -1000 < s < 5000 and -1000 < g < 5000:
-                out.append((*self.to_k.inverse(r.x0 + (i + 0.5) * r.res, r.y0 - (j + 0.5) * r.res), s, g))
+                out.append((*self.to_k.inverse(r.x0 + (i + 0.5) * r.res, r.y0 - (j + 0.5) * r.res), s, g, i, j))
         return out
 
     def estimate_offset(self, polys, reach=8):
@@ -389,7 +439,77 @@ class RoofFitter:
                     best = (tot / n, dx, dz)
         return float(best[1]), float(best[2])
 
-    def fit(self, poly, holes, offset=(0.0, 0.0)):
+    def courtyards(self, poly, holes, pts, zs, eave):
+        """Inner yards seen by the lidar but drawn as solid roof in OSM: connected groups of low pixels
+        (ground) inside the footprint that do not touch its edge. Returned as convex rings (local metres)."""
+        if eave < 5 or len(pts) < 150:
+            return []
+        thr = max(2.5, 0.3 * eave)
+        cells = {(p[4], p[5]): k for k, p in enumerate(pts)}
+        low = {c for c, k in cells.items() if zs[k] < thr}
+        seen, yards = set(), []
+        for start in low:
+            if start in seen:
+                continue
+            comp, stack, edge = [], [start], False
+            seen.add(start)
+            while stack:
+                c = stack.pop()
+                comp.append(c)
+                for nb in ((c[0] + 1, c[1]), (c[0] - 1, c[1]), (c[0], c[1] + 1), (c[0], c[1] - 1)):
+                    if nb not in cells:
+                        edge = True                          # reaches the footprint edge: an open side, not a yard
+                    elif nb in low and nb not in seen:
+                        seen.add(nb)
+                        stack.append(nb)
+            if edge or len(comp) < 25 or len(comp) > 0.5 * len(pts):
+                continue
+            hull = convex_hull([(round(pts[cells[c]][0], 2), round(pts[cells[c]][1], 2)) for c in comp])
+            if len(hull) < 3:
+                continue
+            cx, cz = sum(h[0] for h in hull) / len(hull), sum(h[1] for h in hull) / len(hull)
+            ring = []
+            for x, z in hull:                                 # grow by half a pixel: centres -> pixel edges
+                d = math.hypot(x - cx, z - cz) or 1
+                ring += [x + (x - cx) / d * 0.5, z + (z - cz) / d * 0.5]
+            if all(point_in_ring(ring[i], ring[i + 1], poly) for i in range(0, len(ring), 2)) and \
+                    not any(point_in_ring(ring[i], ring[i + 1], h) for h in holes for i in range(0, len(ring), 2)):
+                yards.append(ring)
+        return yards
+
+    def refine_offset(self, pts, offset, reach=4):
+        """Per-building correction on top of the tile shift: footprints that partly cover open ground in the
+        lidar are moved (up to `reach` m) to where the most of them stands on something taller than 2 m."""
+        r = self.dsm
+        kx0, ky0 = self.to_k(0, 0)
+        cells = [(p[4], p[5]) for p in pts]
+        cover = lambda di, dj: sum(1 for i, j in cells if 0 <= i + di < r.w and 0 <= j + dj < r.h
+                                   and r.v[(j + dj) * r.w + i + di] - self.dtm.v[(j + dj) * r.w + i + di] > 2.0)
+        base = cover(0, 0)
+        best = (base, 0, 0, 0)
+        for dx in range(-reach, reach + 1):
+            for dz in range(-reach, reach + 1):
+                if not dx and not dz:
+                    continue
+                kx, ky = self.to_k(dx, dz)
+                c = cover(round(kx - kx0), round(ky0 - ky))
+                dist = abs(dx) + abs(dz)
+                if c > best[0] or c == best[0] and dist < best[3]:
+                    best = (c, dx, dz, dist)
+        if best[0] < base + 0.05 * len(cells):
+            return None
+        return offset[0] + best[1], offset[1] + best[2]
+
+    def fit(self, poly, holes, offset=(0.0, 0.0), refine=True):
+        if refine:
+            ring0 = [v + offset[i % 2] for i, v in enumerate(poly)]
+            pts0 = self.pixels([ring0] + [[v + offset[i % 2] for i, v in enumerate(h)] for h in holes])
+            if len(pts0) >= 20:
+                cov = sum(1 for p in pts0 if p[2] - p[3] > 2.0) / len(pts0)
+                if cov < 0.92:
+                    better = self.refine_offset(pts0, offset)
+                    if better:
+                        return self.fit(poly, holes, better, refine=False)
         if offset != (0.0, 0.0):
             sh = lambda ring: [v + offset[i % 2] for i, v in enumerate(ring)]
             poly, holes = sh(poly), [sh(h) for h in holes]
@@ -405,6 +525,14 @@ class RoofFitter:
         e, _, flat_score = _fit(None, zs, True)
         if e < 1.6:                                         # nothing standing there in the scan (new or demolished)
             return None
+        yards = self.courtyards(poly, holes, pts, zs, e)
+        if yards:                                           # courtyards OSM does not map: cut them out of the footprint
+            holes = holes + yards
+            keep = [k for k, p in enumerate(pts) if not any(point_in_ring(p[0], p[1], h) for h in yards)]
+            pts, zs = [pts[k] for k in keep], [zs[k] for k in keep]
+            if len(pts) < 6:
+                return None
+            e, _, flat_score = _fit(None, zs, True)
         best = (FLAT, 0.0, e, 0.0, flat_score)
         if not holes and len(pts) >= 12:
             th = long_axis(poly)
@@ -415,7 +543,7 @@ class RoofFitter:
                 planes = roof_planes(shape, hl, hw)
                 c, s = math.cos(ra), math.sin(ra)
                 fs = []
-                for x, z, _, _ in pts:
+                for x, z, *_ in pts:
                     u, v = (x - cx) * c + (z - cz) * s, -(x - cx) * s + (z - cz) * c
                     fs.append(min(a * u + b * v + k for a, b, k in planes))
                 ee, rr, sc = _fit(fs, zs, False)
@@ -423,24 +551,36 @@ class RoofFitter:
                     sc /= 0.8                                # one-sided roofs must win clearly (else half gables fit)
                 if rr > 0.8 and sc < best[4]:
                     best = (shape, ra, ee, rr, sc)
-            if best[0] != FLAT and best[4] > 0.8 * flat_score:   # a pitched model has to explain clearly more
-                best = (FLAT, 0.0, e, 0.0, flat_score)
+        # courtyard blocks and footprints far from a rectangle: try the ring (skeleton) roof
+        if len(pts) >= 12:
+            _, _, hl, hw = frame_of(poly, long_axis(poly))
+            fill = (ring_area(poly) - sum(ring_area(h) for h in holes)) / max(4 * hl * hw, 1e-6)
+            if holes or fill < 0.8:
+                rings = [poly] + holes
+                ds = [boundary_distance(x, z, rings) for x, z, *_ in pts]
+                dmax = sorted(ds)[int(len(ds) * 0.97)]
+                for k in (0.7, 0.85, 1.0):
+                    w = max(dmax * k, 1.5)
+                    ee, rr, sc = _fit([min(1.0, d / w) for d in ds], zs, False)
+                    if rr > 0.8 and sc < best[4]:
+                        best = (SKELETON, w, ee, rr, sc)
+        if best[0] != FLAT and best[4] > 0.8 * flat_score:   # a pitched model has to explain clearly more
+            best = (FLAT, 0.0, e, 0.0, flat_score)
         shape, ra, ee, rr, _ = best
         ee = max(ee, 2.0)
         if ee + rr > 200:
             return None
         out = {'h': round(ee, 1), 'rs': shape}
-        if shape != FLAT:
+        if yards:
+            back = lambda ring: [round(v - offset[i % 2], 1) for i, v in enumerate(ring)]
+            out['yd'] = [back(y) for y in yards]
+        if shape == SKELETON:
+            out['rh'], out['rw'] = round(rr, 1), round(ra, 1)
+        elif shape != FLAT:
             out['rh'] = round(rr, 1)
             out['ra'] = round(math.atan2(math.sin(ra), math.cos(ra)), 3)
         return out
 
-
-if __name__ == '__main__':
-    import time
-    t = time.time()
-    r = Raster(sys.argv[1])
-    print(r.w, r.h, r.res, r.x0, r.y0, r.nodata, f'{time.time() - t:.1f} s')
 
 
 def apply(tiles, lls_dir, proj, half, log=print):
@@ -468,3 +608,10 @@ def apply(tiles, lls_dir, proj, half, log=print):
             b.pop('rf', None)
             stats[r['rs']] += 1
     log('    lidar roofs: ' + ', '.join(f'{n} {c}' for n, c in zip(SHAPE_NAMES, stats)) + f', {stats[-1]} kept the OSM guess')
+
+
+if __name__ == '__main__':
+    import time
+    t = time.time()
+    r = Raster(sys.argv[1])
+    print(r.w, r.h, r.res, r.x0, r.y0, r.nodata, f'{time.time() - t:.1f} s')
