@@ -9,6 +9,7 @@
       this.pending = city.meta.tileList.slice();
       this.queue = []; this.loading = false; this.built = 0; this.total = this.pending.length;
       this.stats = { buildings: 0, roads: 0 };
+      this.props = new CE.StreetProps(scene, hf, CE.U);
     }
     async loadTile(k) {
       const tiles = window.CITY_DATA.tiles;
@@ -31,6 +32,8 @@
       const rm = roads.build(this.mat.road); if (rm) this.scene.add(rm);
       yield;
       const bm = houses.build(this.mat.building); if (bm) this.scene.add(bm);
+      yield;
+      this.props.buildTile(d);                     // after roads and buildings: lamps and stops avoid them
       yield;
       this.trees.buildChunk(k);
       this.signals = (this.signals || 0) + d.sg.length / 2;

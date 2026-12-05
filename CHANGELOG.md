@@ -6,6 +6,64 @@ Postup a pozadie sú v [TUTORIAL_MESTO.md](TUTORIAL_MESTO.md).
 
 ---
 
+## [0.2.0] – 2026-12-05 · Skutočné budovy z lidaru a pouličné objekty
+
+### Pridané
+
+#### Skutočné výšky a strechy budov (`tools/city/lidar.py`)
+- Nový zdroj dát: lidar ÚGKK SR z ručného exportu v ZBGIS MAPKA (Terén → Export údajov):
+  **DMP 1.0** (povrch: budovy, stromy) a **DMR 5.0** (holý terén), oba po 1 m, okno 6,4 × 6,2 km, formát TIFF.
+  Súbory `dmp1.tif`, `dmp1.tfw`, `dmr5.tif`, `dmr5.tfw` patria do `cities/<mesto>/data/.cache/lls/` (git ich ignoruje).
+  Druhý cyklus (DMP 2.0 / DMR 6.0) pre Mikuláš ešte nie je zverejnený, preto 1. cyklus (sken 2019/20).
+- Čítanie GeoTIFF bez knižníc: vlastný LZW dekodér pre dlaždicové float32 TIFF. Prvé spracovanie trvá ~90 s na súbor, potom sa číta z cache `*.f32`.
+- Prevod súradníc WGS84 → S-JTSK (Krovák, EPSG:5514) priamo v Pythone. Overený na rohoch exportu (zhoda ~1 m).
+  Herná projekcia → S-JTSK je kvadratická aproximácia (presnosť v centimetroch).
+- **Automatické zarovnanie OSM na lidar**: pôdorysy v OSM sú voči lidaru posunuté o 2 m na západ a 5–7 m na juh.
+  Nástroj posun nájde pre každú dlaždicu sám (posun, pri ktorom je vnútri pôdorysov najviac budovy) a použije ho pri meraní.
+- Pre každú budovu: výška = DMP − DMR vnútri pôdorysu (bez okrajového pixelu), potom sa vyskúšajú modely striech
+  (Strategy): plochá, sedlová (hrebeň pozdĺž alebo naprieč), valbová, ihlanová, pultová (4 smery).
+  Každý model je „výška odkvapu + výška strechy × tvar“ v natočenom rámci pôdorysu; vyhrá ten s najmenšou robustnou chybou.
+  Šikmá strecha musí byť jasne lepšia ako plochá, pultová ešte o 20 % lepšia (inak sa „hodí“ aj na polovicu sedlovej).
+- Výsledok pre Mikuláš: **8 547 z 8 976 budov zmeraných** (predtým 8 148 výšok odhadnutých):
+  4 542 plochých, 1 991 sedlových, 462 valbových, 227 ihlanových, 1 325 pultových striech.
+  429 budov si nechalo odhad z OSM (v skene ešte neboli, alebo príliš malé).
+- Do dát dlaždice pribudli polia `rs` (tvar strechy), `rh` (výška strechy), `ra` (smer hrebeňa). `h` je pri zmeraných budovách výška odkvapu.
+- `fetch_city.py` lidar použije sám, keď sú súbory v `.cache/lls/`; inak ostanú odhady ako doteraz.
+
+#### Strechy v engine (`engine/buildings.js`)
+- `addMeasured()`: strecha ako „minimum rovín“ (rovnaká tabuľka `CE.ROOF_PLANES` ako v Pythone).
+  Steny idú presne po streche: každá hrana sa rozdelí tam, kde ju pretína hrebeň alebo nárožie, takže štíty,
+  valby aj nepravidelné pôdorysy (L, T) sú uzavreté bez medzier. Štíty majú okná ako zvyšok fasády.
+- Plochy strechy: pôdorys orezaný (Sutherland–Hodgman) na oblasť každej roviny a triangulovaný.
+
+#### Ploty, zábradlia a pouličné objekty (`engine/streetprops.js`)
+- Z OSM: ploty, múry, živé ploty, oporné múry, zvodidlá, betónové zábrany, zábradlia (198 kusov).
+  Idú po teréne, dajú sa do nich nabúrať (kolízna mriežka); ploty a zvodidlá majú stĺpiky.
+- Z OSM bodov: lavičky (232), autobusové zastávky s prístreškom (102, zastávka nakreslená na ceste sa posunie
+  na pravý okraj), kontajnery na triedený odpad (130), závory a brány (110), stojany na bicykle, smetné koše, poštové schránky,
+  stĺpiky, pouličné lampy (50) a **priechody pre chodcov (389)** ako biele pruhy cez cestu.
+- **Dopočítané lampy** (nie sú v OSM, v Mikuláši je zmapovaných len 50): každých ~32 m na pravej strane ulíc,
+  nie bližšie ako 14 m k inej lampe, nie na ceste ani v budove. Spolu ~2 400. V noci svietia.
+- Stromoradia z OSM (`natural=tree_row`) sa menia na stromy každých 8 m (stromov z OSM je teraz 3 156 namiesto 304).
+- Overpass dotaz je rozšírený o tieto prvky; cache OSM má v názve hash dotazu, takže zmena dotazu stiahne dáta nanovo.
+
+### Overené (Chrome, lokálny server)
+- Bez chýb v konzole, všetkých 25 dlaždíc sa postaví (čistý čas ~2,1 s, rozložené do snímok).
+- Šikmé strechy so štítmi a valbami sedia na pôdorysy, výšky zodpovedajú lidaru.
+- Prechody ležia na ceste, lampy a zastávky stoja pri ceste, v noci lampy svietia.
+
+### Známe obmedzenia
+- Budovy s vnútorným dvorom (časť historického centra) majú zatiaľ plochú strechu vo zmeranej výške.
+- Zložité strechy (mansardy, kombinácie viacerých hrebeňov na jednej budove) sa zjednodušia na najbližší model.
+- Plotov je v OSM pre Mikuláš málo (146); vymýšľať ich nechcem. Ďalšie sa dajú doplniť priamo do OpenStreetMap a znova spustiť bake.
+- Lidar je zo skenu 2019/20, novšie budovy majú výšku z odhadu.
+- Farby striech sú zatiaľ z palety (nie z ortofotomapy).
+
+### Licencie
+- Zdroj produktov LLS: ÚGKK SR (CC BY 4.0), DMP 1.0 a DMR 5.0.
+
+---
+
 ## [0.1.0] – 2026-12-05 · Prvé hrateľné mesto: Liptovský Mikuláš
 
 Fázy 1–3 z tutoriálu: dáta, svet a jazda autom. Ešte bez premávky, chodcov a misií.

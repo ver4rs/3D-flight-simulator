@@ -84,6 +84,28 @@ void facade(inout vec3 col, out vec3 em){
   };
   CE.pointInRing = pointInRing;
 
+  /* Roof models, the same table as tools/city/lidar.py (roof_planes): 0 flat, 1 gabled, 2 hipped, 3 pyramidal,
+     4 skillion. Planes [a, b, c] in the footprint frame (u along the ridge, v across, half sizes L, W);
+     the roof surface is min(a u + b v + c) times the roof height. */
+  CE.ROOF_PLANES = (shape, L, W) => {
+    const w = Math.max(W, 0.5), l = Math.max(L, 0.5);
+    if (shape === 1) return [[0, -1 / w, 1], [0, 1 / w, 1]];
+    if (shape === 2) return [[0, -1 / w, 1], [0, 1 / w, 1], [-1 / w, 0, l / w], [1 / w, 0, l / w]];
+    if (shape === 3) return [[0, -1 / w, 1], [0, 1 / w, 1], [-1 / l, 0, 1], [1 / l, 0, 1]];
+    if (shape === 4) return [[0, 1 / (2 * w), 0.5]];
+    return [[0, 0, 0]];
+  };
+  // Sutherland-Hodgman: keep the part of polygon [[x, z], ...] where g(v) <= 0
+  const clipHalf = (poly, g) => {
+    const out = [];
+    for (let i = 0; i < poly.length; i++) {
+      const a = poly[i], b = poly[(i + 1) % poly.length], ga = g(a), gb = g(b);
+      if (ga <= 0) out.push(a);
+      if ((ga <= 0) !== (gb <= 0)) { const t = ga / (ga - gb); out.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]); }
+    }
+    return out;
+  };
+
   /* Builder: collects the triangles of every building in one tile, then produces one mesh.
      Also registers wall segments for collisions (CE.walls). */
   CE.BuildingBuilder = class {
@@ -101,10 +123,10 @@ void facade(inout vec3 col, out vec3 em){
       const l = Math.hypot(nx, ny, nz) || 1;
       this.tri(a, b, c, [nx / l, ny / l, nz / l], col, [0, 0], [0, 0], [0, 0], sty);
     }
-    // vertical quad a-b from y0 to y1, facing the outward normal (nx, nz)
-    wall(ax, az, bx, bz, y0a, y0b, y1, nx, nz, u0, u1, v0a, v0b, v1, col, sty) {
-      const A0 = [ax, y0a, az], B0 = [bx, y0b, bz], B1 = [bx, y1, bz], A1 = [ax, y1, az], n = [nx, 0, nz];
-      const ua0 = [u0, v0a], ub0 = [u1, v0b], ub1 = [u1, v1], ua1 = [u0, v1];
+    // vertical quad a-b from y0 to y1 (the top may slope: y1b, v1b for gable walls), facing the outward normal (nx, nz)
+    wall(ax, az, bx, bz, y0a, y0b, y1, nx, nz, u0, u1, v0a, v0b, v1, col, sty, y1b = y1, v1b = v1) {
+      const A0 = [ax, y0a, az], B0 = [bx, y0b, bz], B1 = [bx, y1b, bz], A1 = [ax, y1, az], n = [nx, 0, nz];
+      const ua0 = [u0, v0a], ub0 = [u1, v0b], ub1 = [u1, v1b], ua1 = [u0, v1];
       if (nx * -(bz - az) + nz * (bx - ax) > 0) { this.tri(A0, B0, B1, n, col, ua0, ub0, ub1, sty); this.tri(A0, B1, A1, n, col, ua0, ub1, ua1, sty); }
       else { this.tri(A0, B1, B0, n, col, ua0, ub1, ub0, sty); this.tri(A0, A1, B1, n, col, ua0, ua1, ub1, sty); }
     }
@@ -115,6 +137,7 @@ void facade(inout vec3 col, out vec3 em){
       let gMin = Infinity, gSum = 0;
       for (let i = 0; i < p.length; i += 2) { const g = hf.sample(p[i], p[i + 1]); gMin = Math.min(gMin, g); gSum += g; }
       const gAvg = gSum / n, bottom = gMin - 0.6 + (b.mh || 0), top = gAvg + b.h;
+      if (b.rs !== undefined) return this.addMeasured(b, gAvg, bottom, top);
       const rnd = CE.hashId(b.id), seed = Math.floor(rnd * 97);
       const wallCol = CE.softColor(b.c) || PALETTE[style][Math.floor(rnd * PALETTE[style].length)];
       const pitched = b.rf === 1 && !holes.length && n <= 12;
@@ -137,6 +160,83 @@ void facade(inout vec3 col, out vec3 em){
       }
       if (pitched && this.pitchedRoof(p, top, roofCol, style, seed)) return;
       this.flatRoof(p, holes, top, roofCol, seed);
+    }
+
+    /* Building measured by lidar (tools/city/lidar.py): wall height b.h to the eave, then the fitted roof
+       model "min of planes" (CE.ROOF_PLANES) of height b.rh with the ridge along angle b.ra. Walls follow the
+       roof surface along every edge (they are split where the active plane changes), so gables, hips and
+       irregular footprints close without gaps. */
+    addMeasured(b, gAvg, bottom, top) {
+      const p = b.p, holes = b.ho || [], style = b.s, rnd = CE.hashId(b.id), seed = Math.floor(rnd * 97);
+      const wallCol = CE.softColor(b.c) || PALETTE[style][Math.floor(rnd * PALETTE[style].length)];
+      const pitched = b.rs > 0 && b.rh > 0 && !holes.length;
+      const roofCol = CE.softColor(b.rc) || (pitched ? ROOF_PITCHED : ROOF_FLAT)[Math.floor(CE.hash2(b.id, 3) * (pitched ? 7 : 4))];
+      const sty = [style, seed, 1], bay = BAY[style], fl = FLOOR[style];
+      // roof planes as linear functions of world x, z:  P(x, z) = A x + B z + C
+      let planes = [[0, 0, 0]], rh = 0;
+      if (pitched) {
+        const c = Math.cos(b.ra), s = Math.sin(b.ra);
+        let u0 = Infinity, u1 = -Infinity, v0 = Infinity, v1 = -Infinity;
+        for (let i = 0; i < p.length; i += 2) {
+          const u = p[i] * c + p[i + 1] * s, v = -p[i] * s + p[i + 1] * c;
+          u0 = Math.min(u0, u); u1 = Math.max(u1, u); v0 = Math.min(v0, v); v1 = Math.max(v1, v);
+        }
+        const uc = (u0 + u1) / 2, vc = (v0 + v1) / 2;
+        // u = x c + z s - uc, v = -x s + z c - vc
+        planes = CE.ROOF_PLANES(b.rs, (u1 - u0) / 2, (v1 - v0) / 2).map(([a, bb, k]) =>
+          [a * c - bb * s, a * s + bb * c, k - a * uc - bb * vc]);
+        rh = b.rh;
+      }
+      const roofY = (x, z) => { let m = Infinity; for (const q of planes) m = Math.min(m, q[0] * x + q[1] * z + q[2]); return top + rh * m; };
+
+      for (const [ring, isHole] of [[p, false], ...holes.map(h => [h, true])]) {
+        const sign = (ringArea(ring) > 0) !== isHole ? 1 : -1;
+        let u = 0;
+        for (let i = 0; i < ring.length; i += 2) {
+          const j = (i + 2) % ring.length, ax = ring[i], az = ring[i + 1], bx = ring[j], bz = ring[j + 1];
+          const dx = bx - ax, dz = bz - az, L = Math.hypot(dx, dz); if (L < 0.05) continue;
+          const nx = sign * dz / L, nz = -sign * dx / L;
+          const bays = Math.max(1, Math.round(L / bay)), u1 = u + bays;
+          // split where two roof planes swap (ridge / hip lines cross this edge)
+          const ts = [0, 1];
+          for (let m = 0; m < planes.length; m++) for (let k = m + 1; k < planes.length; k++) {
+            const P = planes[m], Q = planes[k];
+            const ga = (P[0] - Q[0]) * ax + (P[1] - Q[1]) * az + P[2] - Q[2], gb = (P[0] - Q[0]) * bx + (P[1] - Q[1]) * bz + P[2] - Q[2];
+            if ((ga < 0) !== (gb < 0) && Math.abs(ga - gb) > 1e-9) { const t = ga / (ga - gb); if (t > 1e-4 && t < 1 - 1e-4) ts.push(t); }
+          }
+          ts.sort((x, y) => x - y);
+          let yMax = top;
+          for (let q = 0; q + 1 < ts.length; q++) {
+            const t0 = ts[q], t1 = ts[q + 1], x0 = ax + dx * t0, z0 = az + dz * t0, x1 = ax + dx * t1, z1 = az + dz * t1;
+            const ya = roofY(x0, z0), yb = roofY(x1, z1); yMax = Math.max(yMax, ya, yb);
+            this.wall(x0, z0, x1, z1, bottom, bottom, ya, nx, nz, u + bays * t0, u + bays * t1,
+              (bottom - gAvg) / fl, (bottom - gAvg) / fl, (ya - gAvg) / fl, wallCol, sty, yb, (yb - gAvg) / fl);
+          }
+          u = u1;
+          CE.walls.add({ ax, az, bx, bz, y0: bottom, y1: yMax }, ax, az, bx, bz);
+        }
+      }
+      if (!pitched) { this.flatRoof(p, holes, top, roofCol, seed); return; }
+      // one roof face per plane: the footprint clipped to where that plane is the lowest one
+      const rsty = [0, seed, 0];
+      planes.forEach((P, m) => {
+        let poly = []; for (let i = 0; i < p.length; i += 2) poly.push([p[i], p[i + 1]]);
+        for (let k = 0; k < planes.length && poly.length >= 3; k++) {
+          if (k === m) continue;
+          const Q = planes[k], g = v => (P[0] - Q[0]) * v[0] + (P[1] - Q[1]) * v[1] + P[2] - Q[2];
+          poly = clipHalf(poly, g);
+        }
+        const clean = []; for (const v of poly) { const l = clean[clean.length - 1]; if (!l || Math.hypot(l[0] - v[0], l[1] - v[1]) > 0.01) clean.push(v); }
+        if (clean.length > 2 && Math.hypot(clean[0][0] - clean[clean.length - 1][0], clean[0][1] - clean[clean.length - 1][1]) < 0.01) clean.pop();
+        if (clean.length < 3) return;
+        const contour = clean.map(v => new THREE.Vector2(v[0], v[1]));
+        let faces; try { faces = THREE.ShapeUtils.triangulateShape(contour, []); } catch (e) { return; }
+        const Y = v => top + rh * (P[0] * v.x + P[1] * v.y + P[2]);
+        for (const f of faces) {
+          const a = contour[f[0]], bb = contour[f[1]], c = contour[f[2]];
+          this.upTri([a.x, Y(a), a.y], [bb.x, Y(bb), bb.y], [c.x, Y(c), c.y], roofCol, rsty);
+        }
+      });
     }
 
     flatRoof(p, holes, y, col, seed) {

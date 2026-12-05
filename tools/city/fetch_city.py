@@ -371,8 +371,11 @@ def overpass_query(proj, area):
   relation["natural"]["type"="multipolygon"]({b});
   way["waterway"]({b});
   way["amenity"~"^(parking|school|hospital|place_of_worship)$"]({b});
+  way["barrier"~"^(fence|wall|hedge|retaining_wall|guard_rail|city_wall|jersey_barrier|handrail)$"]({b});
   node["natural"="tree"]({b});
-  node["highway"="traffic_signals"]({b});
+  node["highway"~"^(traffic_signals|street_lamp|bus_stop|crossing)$"]({b});
+  node["amenity"~"^(bench|waste_basket|post_box|bicycle_parking|recycling)$"]({b});
+  node["barrier"~"^(bollard|block|gate|lift_gate)$"]({b});
 );
 out body geom;"""
 
@@ -530,6 +533,13 @@ GROUND_KIND = {
 GROUND_ORDER = ['residential', 'campus', 'industrial', 'farmland', 'meadow', 'orchard', 'allotments', 'construction',
                 'grass', 'scrub', 'forest', 'park', 'cemetery', 'wetland', 'sand', 'rock', 'pitch', 'track',
                 'paved', 'plaza', 'water']
+# street furniture: OSM (key, value) -> engine prop kind
+PROP_KIND = {('highway', 'street_lamp'): 'lamp', ('highway', 'bus_stop'): 'bus', ('amenity', 'bench'): 'bench',
+             ('amenity', 'waste_basket'): 'bin', ('amenity', 'post_box'): 'post', ('amenity', 'bicycle_parking'): 'bike',
+             ('amenity', 'recycling'): 'recycle', ('barrier', 'bollard'): 'bollard', ('barrier', 'block'): 'bollard',
+             ('barrier', 'gate'): 'gate', ('barrier', 'lift_gate'): 'gate'}
+ZEBRA = {'zebra', 'marked', 'uncontrolled', 'traffic_signals'}
+BARRIERS = {'fence', 'wall', 'hedge', 'retaining_wall', 'guard_rail', 'city_wall', 'jersey_barrier', 'handrail'}
 WATERWAY_WIDTH = {'river': 22, 'canal': 8, 'stream': 3, 'ditch': 1.5, 'drain': 1.5}
 
 
@@ -545,15 +555,16 @@ def bake_osm(cfg, proj, area, cache, offline, tiles_wanted):
             except Exception as exc:
                 print(f'    {url} failed: {exc}')
         raise RuntimeError('all Overpass servers failed')
-    blob = cached(os.path.join(cache, 'osm.json'), download, offline)
+    # the query is part of the cache name, so adding features to the query downloads afresh
+    blob = cached(os.path.join(cache, f"osm-{hashlib.md5(q.encode()).hexdigest()[:8]}.json"), download, offline)
     elements = json.loads(blob)['elements']
     print(f'    {len(elements)} OSM elements ({len(blob) / 1e6:.1f} MB)')
 
     tile_of = lambda v: int(math.floor((v + TILE / 2) / TILE))
     in_area = lambda x, z: area[0] <= x <= area[2] and area[1] <= z <= area[3]
-    tiles = {k: {'b': [], 'r': [], 'rl': [], 'tr': [], 'sg': []} for k in tiles_wanted}
+    tiles = {k: {'b': [], 'r': [], 'rl': [], 'tr': [], 'sg': [], 'br': [], 'pr': {}} for k in tiles_wanted}
     areas, waterways = [], []
-    stats = {'buildings': 0, 'roads': 0, 'guessed': 0}
+    stats = {'buildings': 0, 'roads': 0, 'guessed': 0, 'props': 0, 'barriers': 0}
     hist_r = cfg.get('historicRadius', 400)
 
     def tile_key(x, z):
@@ -565,8 +576,21 @@ def bake_osm(cfg, proj, area, cache, offline, tiles_wanted):
         if el['type'] == 'node':
             x, z = proj.proj(el['lat'], el['lon'])
             k = tile_key(x, z)
-            if k:
-                tiles[k]['tr' if t.get('natural') == 'tree' else 'sg'] += [round(x, 1), round(z, 1)]
+            if not k:
+                continue
+            xz = [round(x, 1), round(z, 1)]
+            if t.get('natural') == 'tree':
+                tiles[k]['tr'] += xz
+            elif t.get('highway') == 'traffic_signals':
+                tiles[k]['sg'] += xz
+            elif t.get('highway') == 'crossing':
+                if t.get('crossing') in ZEBRA or t.get('crossing:markings', 'no') != 'no' or t.get('crossing_ref') == 'zebra':
+                    tiles[k]['pr'].setdefault('zebra', []).extend(xz)
+            else:
+                kind = next((PROP_KIND[(key, t[key])] for key in ('highway', 'amenity', 'barrier') if (key, t.get(key)) in PROP_KIND), None)
+                if kind:
+                    tiles[k]['pr'].setdefault(kind, []).extend(xz)
+                    stats['props'] += 1
             continue
 
         # ---- buildings
@@ -599,6 +623,35 @@ def bake_osm(cfg, proj, area, cache, offline, tiles_wanted):
                     b['mh'] = round(mh, 1)
                 tiles[k]['b'].append(b)
                 stats['buildings'] += 1
+            continue
+
+        # ---- fences, walls, hedges, guard rails (lines; a closed way may also be a land-use area, so no `continue`)
+        if el['type'] == 'way' and t.get('barrier') in BARRIERS and not t.get('highway'):
+            geom = [(g['lat'], g['lon']) for g in el.get('geometry', []) if g]
+            if len(geom) >= 2:
+                f = flat(proj, geom, closed=False)
+                mid = (f[len(f) // 4 * 2], f[len(f) // 4 * 2 + 1])
+                k = tile_key(*mid)
+                if k and in_area(*mid):
+                    item = {'k': t['barrier'], 'p': f}
+                    h = num(t.get('height'))
+                    if h > 0.3:
+                        item['h'] = round(min(h, 6.0), 1)
+                    tiles[k]['br'].append(item)
+                    stats['barriers'] += 1
+
+        # ---- tree rows -> single trees every ~8 m
+        if el['type'] == 'way' and t.get('natural') == 'tree_row':
+            geom = [(g['lat'], g['lon']) for g in el.get('geometry', []) if g]
+            f = flat(proj, geom, closed=False)
+            for i in range(0, len(f) - 2, 2):
+                ax, az, bx, bz = f[i], f[i + 1], f[i + 2], f[i + 3]
+                n = max(1, int(math.hypot(bx - ax, bz - az) / 8))
+                for s_ in range(n):
+                    x, z = ax + (bx - ax) * s_ / n, az + (bz - az) * s_ / n
+                    k = tile_key(x, z)
+                    if k and in_area(x, z):
+                        tiles[k]['tr'] += [round(x, 1), round(z, 1)]
             continue
 
         # ---- roads, rails, waterways (lines)
@@ -672,7 +725,9 @@ def bake_osm(cfg, proj, area, cache, offline, tiles_wanted):
     areas.sort(key=lambda a: GROUND_ORDER.index(a['k']))
     print(f"    {stats['buildings']} buildings ({stats['guessed']} heights guessed), {stats['roads']} roads, "
           f'{len(areas)} ground areas, {len(waterways)} waterways, '
-          f"{sum(len(v['tr']) // 2 for v in tiles.values())} trees, {sum(len(v['sg']) // 2 for v in tiles.values())} signals")
+          f"{sum(len(v['tr']) // 2 for v in tiles.values())} trees, {sum(len(v['sg']) // 2 for v in tiles.values())} signals, "
+          f"{stats['barriers']} fences/walls/hedges, {stats['props']} street objects, "
+          f"{sum(len(v['pr'].get('zebra', [])) // 2 for v in tiles.values())} zebra crossings")
     return tiles, areas, waterways
 
 
@@ -707,6 +762,14 @@ def main():
     terrain = bake_terrain(cfg, proj, area, cache, args.offline)
     print('2/3 OpenStreetMap ...')
     tiles, areas, waterways = bake_osm(cfg, proj, area, cache, args.offline, tiles_wanted)
+
+    lls = os.path.join(cache, 'lls')
+    if os.path.exists(os.path.join(lls, 'dmp1.tif')) and os.path.exists(os.path.join(lls, 'dmr5.tif')):
+        print('    real building heights and roofs from lidar (DMP 1.0 - DMR 5.0) ...')
+        import lidar
+        lidar.apply(tiles, lls, proj, int(max(abs(v) for v in area)) + 100)
+    else:
+        print('    no lidar in .cache/lls (dmp1.tif + dmr5.tif): building heights stay estimated')
 
     print('3/3 writing data files ...')
     header = f"Generated by tools/city/fetch_city.py on {time.strftime('%Y-%m-%d')}. {cfg['attribution']}"

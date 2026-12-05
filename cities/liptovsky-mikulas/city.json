@@ -6,5 +6,5 @@
   "terrain": { "source": "dmr5", "res": 5 },
   "historicRadius": 450,
   "spawn": { "x": 0, "z": 0 },
-  "attribution": "Map data © OpenStreetMap contributors (ODbL) · Terrain DMR 5.0 © ÚGKK SR (CC BY 4.0)"
+  "attribution": "Map data © OpenStreetMap contributors (ODbL) · Terrain DMR 5.0, buildings DMP 1.0 · Zdroj produktov LLS: ÚGKK SR (CC BY 4.0)"
 }
