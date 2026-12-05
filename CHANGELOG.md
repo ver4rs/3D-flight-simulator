@@ -6,6 +6,27 @@ Postup a pozadie sú v [TUTORIAL_MESTO.md](TUTORIAL_MESTO.md).
 
 ---
 
+## [0.3.1] – 2026-12-05 · Fasády na uliciach okolo námestia
+
+### Pridané
+- `facades.json` má o 25 budov viac (spolu 54):
+  - **Štúrova:** č. 1 – 13 na južnej strane, napr. červený dom č. 9, dom s oblúkovými oknami č. 7A; na severnej strane
+    ružový dom č. 2 a zdobená vila Liptovskej knižnice.
+  - **1. mája:** mätový dom č. 1B, okrový č. 1A, lososový č. 1, ružovofialový č. 3, zdobený dom č. 4 (OC Dana),
+    budova ČSOB.
+  - **M. Pišúta:** prvé domy od námestia (č. 1, 1A, 2, 3, 4).
+  - **Tranovského:** Tolerančný evanjelický kostol (žltý s červenou strechou) a vila č. 6.
+- Rovnaký postup ako pri námestí: farby odhadnuté okom zo Street View (2014, kostol a vila z používateľskej
+  fotosféry z 2015), žiadne snímky sa do hry nedostali.
+
+### Známe obmedzenia
+- Na uliciach 1. mája a Štúrova sú panorámy husto vedľa seba a ulica sa zatáča, takže pri niekoľkých domoch na južnej
+  strane 1. mája (č. 6, 10, 12) je priradenie farby ku konkrétnemu pôdorysu menej isté.
+- Hotel Európa (Štúrova 15) a domy v druhom rade za Štúrovou ostali bez ručnej fasády; Street View tam ukazuje len
+  interiéry.
+
+---
+
 ## [0.3.0] – 2026-12-05 · Skutočné fasády na Námestí osloboditeľov
 
 ### Pridané
