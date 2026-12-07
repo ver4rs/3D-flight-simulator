@@ -136,6 +136,8 @@
     background: linear-gradient(var(--line), var(--line)) 50% 50% / 100% 1px no-repeat, linear-gradient(var(--line), var(--line)) 50% 50% / 1px 100% no-repeat; }
   #padDot { position: absolute; left: 50%; top: 50%; width: 12px; height: 12px; margin: -6px; border-radius: 50%; background: var(--gold); box-shadow: 0 0 10px var(--gold); }
   #settings button { width: 100%; margin-top: 10px; }
+  #settings { max-height: calc(100vh - 80px); overflow-y: auto; }
+  #settings .note { color: var(--dim); font-size: 11.5px; line-height: 1.5; margin: 0 0 4px; }
   #fatal { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; padding: 30px; text-align: center; background: #0c0f22; font-size: 15px; line-height: 1.6; }
   #fatal code { font-family: var(--mono); }
 </style>
@@ -180,6 +182,12 @@
   <label><input type="checkbox" id="optShadows"> Shadows</label>
   <button id="btnConnect"><i class="dot" id="connDot"></i><span id="connText">Connect ESP32</span></button>
   <button id="btnCenter">Re-centre (hold level, press C)</button>
+  <h2 style="margin-top:16px">STEERING WHEEL · GAMEPAD</h2>
+  <p class="note" id="wheelStatus">Not found. Plug it in, then turn the wheel or press a pedal.</p>
+  <label style="display:block; margin-top:6px">Wheel turn for full bank: <b id="wheelVal">90°</b>
+    <input type="range" id="optWheel" min="30" max="270" step="10" value="90"></label>
+  <label><input type="checkbox" id="optPedalSwap"> Swap gas and brake pedals</label>
+  <label><input type="checkbox" id="optWheelInv"> Invert wheel</label>
 </div>
 
 <div id="telemetry">
@@ -220,6 +228,7 @@
     <div class="hint">
       Start the ring race with <kbd>Enter</kbd> or the <kbd>BOOT</kbd> button on the board.<br>
       <kbd>←</kbd> <kbd>→</kbd> <kbd>↑</kbd> <kbd>↓</kbd> or <kbd>WASD</kbd> tilt a virtual board.<br>
+      Logitech wheel: steer to bank, gas = nose up, brake = nose down, <kbd>✕</kbd> / <kbd>A</kbd> = start.<br>
       <kbd>Esc</kbd> menu · <kbd>P</kbd> pause · <kbd>F</kbd> full screen · <kbd>H</kbd> help
     </div>
   </div>
@@ -262,7 +271,8 @@ if (!window.THREE) { fatal('The 3D library could not be loaded (vendor/three.r12
 /* =====================================================================
    1. CONTROLLER  (Web Serial <- ESP32 "T,roll,pitch" lines; keyboard = virtual board)
    ===================================================================== */
-const cfg = { swap: true, invRoll: false, invPitch: false, range: 35, speed: 1.2, climb: 1.5, quality: 'fhd', smooth: false, shadows: true };
+const cfg = { swap: true, invRoll: false, invPitch: false, range: 35, speed: 1.2, climb: 1.5, quality: 'fhd', smooth: false, shadows: true,
+  wheelRange: 90, pedalSwap: false, wheelInv: false };
 try { Object.assign(cfg, JSON.parse(localStorage.getItem('tiltpilot.cfg2') || '{}')); } catch (e) {}   // shared with the game
 const saveCfg = () => { try { localStorage.setItem('tiltpilot.cfg2', JSON.stringify(cfg)); } catch (e) {} };
 
@@ -397,6 +407,78 @@ addEventListener('keydown', (e) => {
   if (e.code === 'Escape' && state === 'playing') backToMenu();
 });
 addEventListener('keyup', (e) => { keys[e.code] = false; });
+
+/* Steering wheel (Logitech G29 / G920 / G923 and similar) or a gamepad, through the browser Gamepad API.
+   Wheel: turning banks, gas lifts the nose, brake drops it, right / left paddle do the same as gas / brake,
+   the face buttons (✕ ○ □ △ or A B X Y) act as the BOOT button, Options / Menu pauses.
+   Gamepad with the standard layout: left stick banks and lifts / drops the nose.
+   Browsers only reveal a controller after it has been touched once (a turn, a pedal or a button). */
+const WHEEL_LOCK = 450;                         // degrees from centre to full lock on 900° Logitech wheels
+const wheel = {
+  index: -1, rest: {}, prevBtn: [], paddle: 0, kind: '',
+  get() {
+    const pads = navigator.getGamepads ? navigator.getGamepads() : [];
+    let pad = this.index >= 0 ? pads[this.index] : null;
+    if (!pad || !pad.connected) {
+      pad = null;
+      for (const p of pads) if (p && p.connected && p.axes.length >= 2) { pad = p; break; }
+      if (pad) this.attach(pad); else if (this.index >= 0) this.detach();
+    }
+    return pad;
+  },
+  attach(pad) {
+    this.index = pad.index; this.rest = {}; this.prevBtn = []; this.paddle = 0;
+    const isWheel = /wheel|logitech|046d|g29|g920|g923|racing|driving/i.test(pad.id) || pad.mapping !== 'standard';
+    this.kind = isWheel ? 'wheel' : 'pad';
+    toast((isWheel ? 'Steering wheel' : 'Gamepad') + ' found: ' + pad.id.replace(/\s*\(.*\)\s*/g, ' ').trim(), 3500);
+  },
+  detach() { this.index = -1; this.kind = ''; toast('Controller disconnected.'); },
+  /* pedals: axes that rest at +1 or -1; an axis counts only after it has been seen at rest,
+     because Chrome reports 0 for pedals that were never pressed */
+  pedals(pad) {
+    const list = [];
+    for (let i = 1; i < pad.axes.length; i++) {
+      const v = pad.axes[i];
+      if (Math.abs(v) > 1.05) continue;           // hat switch
+      if (this.rest[i] === undefined && Math.abs(v) > 0.97) this.rest[i] = Math.sign(v);
+      if (this.rest[i] !== undefined) list.push(clamp((1 - v * this.rest[i]) / 2, 0, 1));
+    }
+    return list;
+  },
+  /* writes roll / pitch (-1..1) into out; returns false when no controller is there */
+  read(out, dt) {
+    const pad = this.get();
+    if (!pad) return false;
+    const btn = (k) => !!(pad.buttons[k] && pad.buttons[k].pressed);
+    const pressedNow = (k) => btn(k) && !this.prevBtn[k];
+    if ([0, 1, 2, 3].some(pressedNow)) onAction(true);
+    if (pressedNow(9) && state === 'playing') { paused = !paused; toast(paused ? 'Paused.' : 'Go!'); }
+    this.prevBtn = pad.buttons.map((b) => b.pressed);
+    if (this.kind === 'pad') {
+      const dz = (v) => Math.abs(v) < 0.08 ? 0 : (v - Math.sign(v) * 0.08) / 0.92;
+      out.roll = dz(pad.axes[0]); out.pitch = -dz(pad.axes[1]);
+      return true;
+    }
+    let r = pad.axes[0] * WHEEL_LOCK / cfg.wheelRange;
+    if (Math.abs(r) < 0.03) r = 0;
+    out.roll = clamp(cfg.wheelInv ? -r : r, -1, 1);
+    const ped = this.pedals(pad);
+    let gas = ped[0] || 0, brake = ped[1] || 0;
+    if (cfg.pedalSwap) { const t = gas; gas = brake; brake = t; }
+    const target = (btn(4) ? 1 : 0) - (btn(5) ? 1 : 0);   // paddles: right = up, left = down, eased like the keys
+    this.paddle += clamp(target - this.paddle, -dt / 0.3, dt / 0.3);
+    out.pitch = clamp(gas - brake + this.paddle, -1, 1);
+    return true;
+  },
+  status() {
+    const pad = this.index >= 0 && navigator.getGamepads ? navigator.getGamepads()[this.index] : null;
+    if (!pad) return 'Not found. Plug it in, then turn the wheel or press a pedal.';
+    const n = Object.keys(this.rest).length;
+    return pad.id + (this.kind === 'wheel' ? ' · pedals seen: ' + n + (n < 2 ? ' (press each pedal once)' : '') : ' · left stick');
+  },
+};
+addEventListener('gamepadconnected', () => wheel.get());
+addEventListener('gamepaddisconnected', () => wheel.get());
 addEventListener('blur', () => { for (const k in keys) keys[k] = false; });
 
 /* =====================================================================
@@ -1164,7 +1246,15 @@ function updateRules(dt) {
   }
   $('banner').classList.toggle('show', near);
 }
-function updateInput(dt) { if (!sensorLive()) virtualBoard.step(dt); sensorInput(input); }
+const wheelIn = { roll: 0, pitch: 0 };
+function updateInput(dt) {
+  if (!sensorLive()) virtualBoard.step(dt);
+  sensorInput(input);
+  if (!sensorLive() && wheel.read(wheelIn, dt)) {   // wheel and keyboard together: the keys still nudge
+    input.roll = clamp(input.roll + wheelIn.roll, -1, 1);
+    input.pitch = clamp(input.pitch + wheelIn.pitch, -1, 1);
+  }
+}
 
 const MAX_BANK = 1.1, MAX_PITCH = 0.62, TURN_RATE = 1.9;
 const fwd = new THREE.Vector3();
@@ -1259,7 +1349,8 @@ function updateHud() {
   setText('tRoll', Math.round(bank * 57.3) + '°');
   setText('tPitch', Math.round(pitchA * 57.3) + '°');
   setText('tFps', String(fps));
-  setText('source', sensorLive() ? 'ESP32 TILT' : 'KEYBOARD · VIRTUAL MPU6050');
+  setText('source', sensorLive() ? 'ESP32 TILT' : wheel.kind === 'wheel' ? 'STEERING WHEEL' : wheel.kind === 'pad' ? 'GAMEPAD' : 'KEYBOARD · VIRTUAL MPU6050');
+  if (!$('settings').hidden) setText('wheelStatus', wheel.status());
   $('padDot').style.transform = 'translate(' + (input.roll * 40).toFixed(1) + 'px,' + (-input.pitch * 40).toFixed(1) + 'px)';
   document.body.classList.toggle('game', mode === 'race' && (state === 'playing' || state === 'over'));
   setText('score', String(Math.round(score)));
@@ -1384,12 +1475,15 @@ const bind = (id, key, after) => { const el = $(id); el.checked = cfg[key] !== f
 bind('optSwap', 'swap'); bind('optInvRoll', 'invRoll'); bind('optInvPitch', 'invPitch');
 $('optSwap').checked = !!cfg.swap; $('optInvRoll').checked = !!cfg.invRoll; $('optInvPitch').checked = !!cfg.invPitch;
 bind('optShadows', 'shadows', () => { sun.castShadow = cfg.shadows; });
+bind('optPedalSwap', 'pedalSwap'); bind('optWheelInv', 'wheelInv');
+$('optPedalSwap').checked = !!cfg.pedalSwap; $('optWheelInv').checked = !!cfg.wheelInv;
 const slider = (id, valId, get, set, fmt) => {
   const el = $(id); el.value = get(); $(valId).textContent = fmt(el.value);
   el.oninput = () => { set(+el.value); $(valId).textContent = fmt(el.value); saveCfg(); };
 };
 slider('optRange', 'rangeVal', () => cfg.range, (v) => { cfg.range = v; }, (v) => v + '°');
 slider('optSpeed', 'speedVal', () => Math.round(cfg.speed * 100), (v) => { cfg.speed = v / 100; }, (v) => v + '%');
+slider('optWheel', 'wheelVal', () => cfg.wheelRange, (v) => { cfg.wheelRange = v; }, (v) => v + '°');
 slider('optClimb', 'climbVal', () => Math.round(cfg.climb * 100), (v) => { cfg.climb = v / 100; }, (v) => v + '%');
 const qual = $('optQuality');
 if (!QUALITY[cfg.quality]) cfg.quality = 'fhd';
