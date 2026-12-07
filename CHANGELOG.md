@@ -6,6 +6,28 @@ Postup a pozadie sú v [TUTORIAL_MESTO.md](TUTORIAL_MESTO.md).
 
 ---
 
+## [0.5.0] – 2026-12-07 · Premávka na cestách
+
+### Pridané
+- `engine/traffic.js`: autá jazdia po cestnej sieti z OSM (80 na počítači, 30 na mobile):
+  - pravostranná premávka v pruhu (na jednosmerkách v strede), jednosmerky rešpektujú,
+  - na križovatkách si vyberajú ďalšiu cestu (väčšie a rovnejšie cesty častejšie, otáčajú sa len v slepej ulici),
+    zákruty prechádzajú plynulým oblúkom,
+  - rýchlosť podľa typu cesty (hlavné 50 km/h, obytné ~32 km/h, obslužné ~18 km/h), pred ostrou zákrutou
+    spomalia, držia odstup od auta pred sebou aj od hráča,
+  - objavujú sa v kruhu 170 – 380 m okolo hráča a miznú ďaleko za ním, takže ich počet je stály,
+  - dva typy (osobné auto, dodávka) v bežných farbách; všetky autá jedného typu sú jeden InstancedMesh.
+- Zrážka hráča s autom: hráč sa odrazí ako od steny, zasiahnuté auto na chvíľu zastaví.
+- Kláves **K** premávku vypne alebo zapne.
+- `CE.RoadGraph` po novom ukladá pri každom spojení typ cesty, polovičnú šírku, jednosmerku a most.
+
+### Známe obmedzenia
+- Bez semaforov a prednosti v jazde: na križovatkách autá len spomalia a dajú prednosť autu priamo pred sebou;
+  ak sa dve zaseknú, po 7 s jedno prejde.
+- Autá nepredbiehajú a v noci nesvietia.
+
+---
+
 ## [0.4.0] – 2026-12-05 · Fantázia Liptov Park a trasa do mesta
 
 ### Pridané

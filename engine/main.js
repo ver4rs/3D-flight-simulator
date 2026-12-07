@@ -43,19 +43,20 @@
     const road = CE.nearestRoad(sp.x, sp.z, 600) || { x: sp.x, z: sp.z, th: 0 };
     const car = new CE.Car('hatch', road.x, road.z, road.th, hf);
     scene.add(car.mesh);
+    const traffic = new CE.Traffic(scene, hf, CE.MOBILE ? 30 : 80);
     const input = new CE.Input(), rig = new CE.CameraRig(camera, hf), hud = new CE.Hud(ground, hf);
     const putCar = (x, z, th) => { car.x = x; car.z = z; car.th = th; car.vx = car.vz = car.vy = 0; car.air = false; car.y = car.groundAt(x, z, 1e4); };
     let arrived = false;
     let toast = 0;
     const msg = (t, s = 1.6) => { $('toast').textContent = t; $('toast').style.opacity = 1; toast = s; };
     CE.bus.on('world-ready', st => msg(`Mesto hotové: ${st.buildings} budov, ${st.roads} ciest`, 3));
-    window.CE.debug = { scene, camera, renderer, car, world, hf, ground, trees, sky, rig, input, scattered, marks };
+    window.CE.debug = { scene, camera, renderer, car, world, hf, ground, trees, sky, rig, input, scattered, marks, traffic };
 
     status('Hotovo', 1);
     $('loading').style.display = 'none'; $('hud').style.display = 'block';
     const extra = marks.routes.length ? ' · N trasa' : '';
     const jumps = marks.data.places.filter(p => p.key).map(p => ` · ${p.key.replace('Key', '')} ${p.name}`).join('');
-    msg(`WASD jazda · Space ručná brzda · C kamera · V dron · M mapa · R na cestu · T čas${extra}${jumps}`, 6);
+    msg(`WASD jazda · Space ručná brzda · C kamera · V dron · M mapa · R na cestu · T čas · K premávka${extra}${jumps}`, 6);
 
     let last = performance.now();
     function frame(now) {
@@ -81,6 +82,7 @@
         }
         if (rig.drone.on) rig.toggleDrone();
       }
+      if (input.took('KeyK')) msg(traffic.setEnabled(!traffic.enabled) ? 'Premávka zapnutá' : 'Premávka vypnutá');
       if (input.took('KeyN') && marks.routes.length) {
         const on = marks.setActive(marks.active ? null : marks.routes[0]);
         hud.route = on ? on.pts : null; arrived = false;
@@ -89,7 +91,9 @@
       // simulation
       car.input = rig.drone.on ? { thr: 0, brk: 1, steer: 0, hb: 0 } : input.drive();
       car.step(dt);
+      traffic.collide(car);
       const focus = rig.drone.on ? { x: rig.drone.x, y: hf.sample(rig.drone.x, rig.drone.z), z: rig.drone.z } : car;
+      traffic.update(dt, focus, car);
       world.update(focus, 7);
       ground.update(dt);
       sky.update(dt, focus, input.down('KeyT'));

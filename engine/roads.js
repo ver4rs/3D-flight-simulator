@@ -26,15 +26,25 @@
   CE.roadSegs = new CE.SegmentGrid(30);   // every road segment: { ax, az, bx, bz, hw, name, kind, car }
   CE.decks = new CE.SegmentGrid(20);      // bridge segments with deck heights
 
-  /* Road graph over OSM node ids (for routing, traffic and GPS in later phases). */
+  /* Road graph over OSM node ids: directed links (one-way streets have one direction only) with the road kind,
+     half width and one-way flag, used by the traffic (engine/traffic.js). Ways of later tiles join earlier ones
+     through their shared OSM nodes. */
   CE.RoadGraph = class {
-    constructor() { this.nodes = new Map(); }
-    addWay(way, pts) {
+    constructor() { this.nodes = new Map(); this.ids = []; }
+    node(id, x, z) {
+      let nd = this.nodes.get(id);
+      if (!nd) { this.nodes.set(id, nd = { id, x, z, links: [] }); this.ids.push(id); }
+      return nd;
+    }
+    addWay(way, pts, hw) {
       const ids = way.n; if (!ids || ids.length !== pts.length) return;
-      for (let i = 0; i < ids.length; i++) {
-        let nd = this.nodes.get(ids[i]); if (!nd) this.nodes.set(ids[i], nd = { x: pts[i][0], z: pts[i][1], links: [] });
-        if (i > 0 && way.o !== 1) nd.links.push(ids[i - 1]);
-        if (i < ids.length - 1 && way.o !== -1) nd.links.push(ids[i + 1]);
+      const info = { kind: way.k, hw, ow: !!way.o, bridge: !!way.b };
+      for (let i = 0; i < ids.length; i++) this.node(ids[i], pts[i][0], pts[i][1]);
+      for (let i = 0; i + 1 < ids.length; i++) {
+        const a = this.nodes.get(ids[i]), b = this.nodes.get(ids[i + 1]), len = Math.hypot(b.x - a.x, b.z - a.z);
+        if (len < 0.05) continue;
+        if (way.o !== -1) a.links.push({ to: b, len, ...info });
+        if (way.o !== 1) b.links.push({ to: a, len, ...info });
       }
     }
   };
@@ -148,7 +158,7 @@
         if (deck) CE.decks.add({ ax, az, bx, bz, hw: w / 2, ya: deck(cum / total) + yOff, yb: deck((cum + len) / total) + yOff }, ax - w, az - w, bx + w, bz + w);
         cum += len;
       }
-      if (car) CE.graph.addWay(way, pts);
+      if (car) CE.graph.addWay(way, pts, w / 2);
     }
 
     addRail(way) {
