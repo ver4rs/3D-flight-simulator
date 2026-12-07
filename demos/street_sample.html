@@ -1,0 +1,431 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Sample – one street in Liptovský Mikuláš as game-style 3D</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="demo.css">
+<style>
+  canvas { display: block; }
+  #credits { left: 12px; bottom: 12px; font-size: 11px; opacity: 0.8; padding: 6px 10px; }
+</style>
+<script src="../vendor/three.r128.min.js"></script>
+</head>
+<body>
+<div id="hud" class="panel">Loading…</div>
+<div id="help" class="panel">
+  <table>
+    <tr><td>Drag</td><td>orbit</td></tr>
+    <tr><td>Shift + drag</td><td>move</td></tr>
+    <tr><td>Wheel</td><td>zoom</td></tr>
+    <tr><td>← → ↑ ↓</td><td>orbit</td></tr>
+    <tr><td>W S</td><td>zoom</td></tr>
+    <tr><td>Space</td><td>auto-rotate on / off</td></tr>
+    <tr><td>F</td><td>fullscreen</td></tr>
+    <tr><td>H</td><td>hide this help</td></tr>
+  </table>
+</div>
+<div id="credits" class="panel"></div>
+<script>
+'use strict';
+/*
+ * Game-style rendering of one street: clean extruded buildings with roofs measured from lidar,
+ * instanced trees at lidar tree tops, and the orthophoto on bare-earth terrain.
+ * Data: data/liptov/street/scene.json, built by tools/build_street_sample.py.
+ * Scene axes: x = east, z = -north, y = up (metres).
+ */
+const DATA = '../data/liptov/street/';
+const BAY = 3.2;                  // facade texture repeat: one window bay (m)
+const FLOOR = 2.9;                // and one storey (m)
+const OVERHANG = 0.45;            // roof overhang (m)
+const WALL_COLORS = [0xf2ede4, 0xe9e1cf, 0xf4efe6, 0xe6dcc8, 0xdcd8d0, 0xf0e2c6, 0xe8e8e8];
+
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+const PIXEL_BUDGET = 1920 * 1080;   // same cap as the game: fill rate, not geometry, limits the frame rate
+function fitRenderer() {
+  renderer.setPixelRatio(Math.min(devicePixelRatio, Math.sqrt(PIXEL_BUDGET / (innerWidth * innerHeight))));
+  renderer.setSize(innerWidth, innerHeight);
+}
+fitRenderer();
+renderer.outputEncoding = THREE.sRGBEncoding;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 0.85;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+document.body.prepend(renderer.domElement);
+
+const scene = new THREE.Scene();
+const SKY = new THREE.Color(0xa9c8e8);
+scene.background = SKY;
+scene.fog = new THREE.Fog(SKY, 350, 1100);
+const camera = new THREE.PerspectiveCamera(50, innerWidth / innerHeight, 1, 5000);
+
+scene.add(new THREE.HemisphereLight(0xdfeeff, 0x4a5a3a, 0.4));
+const sun = new THREE.DirectionalLight(0xfff1dc, 2.0);
+sun.position.set(-300, 260, 160);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+Object.assign(sun.shadow.camera, { left: -230, right: 230, top: 230, bottom: -230, near: 50, far: 900 });
+sun.shadow.bias = -0.0004;
+sun.shadow.normalBias = 0.03;
+scene.add(sun);
+
+// ---------------------------------------------------------------- textures
+function facadeTexture() {
+  const c = document.createElement('canvas');
+  c.width = 128; c.height = 128;
+  const g = c.getContext('2d');
+  g.fillStyle = '#ffffff';
+  g.fillRect(0, 0, 128, 128);
+  for (let i = 0; i < 400; i++) {             // a little plaster noise
+    g.fillStyle = `rgba(0,0,0,${Math.random() * 0.035})`;
+    g.fillRect(Math.random() * 128, Math.random() * 128, 2, 2);
+  }
+  // window: frame, glass with a soft reflection, sill
+  g.fillStyle = '#d9d4cb'; g.fillRect(38, 34, 52, 58);
+  const glass = g.createLinearGradient(0, 38, 0, 88);
+  glass.addColorStop(0, '#5b7186'); glass.addColorStop(0.5, '#33465a'); glass.addColorStop(1, '#2a3846');
+  g.fillStyle = glass; g.fillRect(42, 38, 44, 50);
+  g.fillStyle = '#e8e4dc'; g.fillRect(63, 38, 2, 50); g.fillRect(42, 60, 44, 2);
+  g.fillStyle = '#b8b2a8'; g.fillRect(36, 92, 56, 4);
+  g.fillStyle = 'rgba(0,0,0,0.12)'; g.fillRect(0, 124, 128, 4);   // floor line
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.encoding = THREE.sRGBEncoding;
+  t.anisotropy = renderer.capabilities.getMaxAnisotropy();
+  return t;
+}
+
+function loadImage(url) {
+  return new Promise((ok, fail) => {
+    const img = new Image();
+    img.onload = () => ok(img);
+    img.onerror = fail;
+    img.src = url;
+  });
+}
+
+// ---------------------------------------------------------------- geometry helpers
+/** Collects triangles with per-vertex colour and uv, then becomes one BufferGeometry. */
+class MeshBuilder {
+  constructor() { this.pos = []; this.uv = []; this.col = []; }
+  tri(a, b, c, color, uvs) {
+    for (const [i, p] of [a, b, c].entries()) {
+      this.pos.push(p[0], p[1], p[2]);
+      this.col.push(color.r, color.g, color.b);
+      this.uv.push(...(uvs ? uvs[i] : [0, 0]));
+    }
+  }
+  quad(a, b, c, d, color, uvs) {               // a-b-c-d counter-clockwise seen from outside
+    this.tri(a, b, c, color, uvs && [uvs[0], uvs[1], uvs[2]]);
+    this.tri(a, c, d, color, uvs && [uvs[0], uvs[2], uvs[3]]);
+  }
+  build() {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(this.pos, 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(this.uv, 2));
+    g.setAttribute('color', new THREE.Float32BufferAttribute(this.col, 3));
+    g.computeVertexNormals();
+    return g;
+  }
+}
+
+const P = (x, y, h) => [x, h, -y];             // local east/north/height -> scene
+
+function signedArea(pts) {
+  let a = 0;
+  for (let i = 0; i < pts.length; i++) {
+    const [x1, y1] = pts[i], [x2, y2] = pts[(i + 1) % pts.length];
+    a += x1 * y2 - x2 * y1;
+  }
+  return a / 2;
+}
+
+/** Walls along a footprint from bottom to top, textured with window bays. */
+function addWalls(mb, pts, bottom, top, color, windows) {
+  const ring = signedArea(pts) > 0 ? pts : pts.slice().reverse();   // counter-clockwise = outward walls
+  let u = 0;
+  for (let i = 0; i < ring.length; i++) {
+    const [x1, y1] = ring[i], [x2, y2] = ring[(i + 1) % ring.length];
+    const len = Math.hypot(x2 - x1, y2 - y1);
+    const u2 = u + (windows ? Math.max(1, Math.round(len / BAY)) : len / BAY);
+    const v1 = windows ? Math.max(1, Math.round((top - bottom - 0.3) / FLOOR)) : 0;
+    const uvs = windows ? [[u, 0], [u2, 0], [u2, v1], [u, v1]] : null;
+    mb.quad(P(x1, y1, bottom), P(x2, y2, bottom), P(x2, y2, top), P(x1, y1, top), color, uvs);
+    u = windows ? 0 : u2;
+  }
+}
+
+function addFlatRoof(mb, pts, h, color) {
+  const shape = pts.map(([x, y]) => new THREE.Vector2(x, y));
+  const tris = THREE.ShapeUtils.triangulateShape(shape, []);
+  const ccw = signedArea(pts) > 0;
+  for (const [a, b, c] of tris) {
+    const [i, j, k] = ccw ? [a, b, c] : [a, c, b];
+    mb.tri(P(...pts[i], h), P(...pts[j], h), P(...pts[k], h), color);
+  }
+}
+
+/** Pitched roof over the oriented rectangle; returns the gable-end triangles for the wall mesh. */
+function addPitchedRoof(roofs, walls, b, roofColor, wallColor) {
+  const [cx, cy, L, W, ang] = b.rect;
+  const c = Math.cos(ang), s = Math.sin(ang);
+  const at = (u, v, h) => P(cx + u * c - v * s, cy + u * s + v * c, h);
+  const hu = L / 2, hv = W / 2, o = OVERHANG;
+  const rise = b.ridge - b.eave;
+  const drop = rise * o / hv;                  // the overhang continues the slope downwards
+  const e = b.eave - drop, r = b.ridge;
+  if (b.roof === 'hipped') {
+    const ru = Math.max(0, hu - hv);           // ridge half-length (0 = pyramid)
+    roofs.quad(at(-hu - o, -hv - o, e), at(hu + o, -hv - o, e), at(ru, 0, r), at(-ru, 0, r), roofColor);
+    roofs.quad(at(hu + o, hv + o, e), at(-hu - o, hv + o, e), at(-ru, 0, r), at(ru, 0, r), roofColor);
+    roofs.tri(at(hu + o, -hv - o, e), at(hu + o, hv + o, e), at(ru, 0, r), roofColor);
+    roofs.tri(at(-hu - o, hv + o, e), at(-hu - o, -hv - o, e), at(-ru, 0, r), roofColor);
+  } else {
+    roofs.quad(at(-hu - o, -hv - o, e), at(hu + o, -hv - o, e), at(hu + o, 0, r), at(-hu - o, 0, r), roofColor);
+    roofs.quad(at(hu + o, hv + o, e), at(-hu - o, hv + o, e), at(-hu - o, 0, r), at(hu + o, 0, r), roofColor);
+    // gable walls under the roof ends
+    walls.tri(at(hu, -hv, b.eave), at(hu, hv, b.eave), at(hu, 0, r - 0.05), wallColor);
+    walls.tri(at(-hu, hv, b.eave), at(-hu, -hv, b.eave), at(-hu, 0, r - 0.05), wallColor);
+  }
+}
+
+// ---------------------------------------------------------------- scene
+async function build() {
+  const data = await (await fetch(DATA + 'scene.json')).json();
+  const ortho = await loadImage(DATA + data.ortho);
+  document.getElementById('credits').textContent = data.attribution;
+  const half = data.size / 2;
+
+  // Orthophoto pixels, for roof colours.
+  const oc = document.createElement('canvas');
+  oc.width = ortho.width; oc.height = ortho.height;
+  const og = oc.getContext('2d', { willReadFrequently: true });
+  og.drawImage(ortho, 0, 0);
+  const opx = og.getImageData(0, 0, oc.width, oc.height).data;
+  const orthoAt = (x, y) => {
+    const i = Math.floor((x + half) / data.size * oc.width), j = Math.floor((half - y) / data.size * oc.height);
+    const k = (Math.min(oc.height - 1, Math.max(0, j)) * oc.width + Math.min(oc.width - 1, Math.max(0, i))) * 4;
+    return [opx[k], opx[k + 1], opx[k + 2]];
+  };
+
+  // Ground: DMR heights with the orthophoto.
+  const gn = data.ground.n;
+  const gGeo = new THREE.PlaneGeometry(data.size, data.size, gn - 1, gn - 1);
+  gGeo.rotateX(-Math.PI / 2);
+  const gp = gGeo.attributes.position;
+  for (let i = 0; i < gp.count; i++) gp.setY(i, data.ground.h[i]);
+  gGeo.computeVertexNormals();
+  const orthoTex = new THREE.Texture(ortho);
+  orthoTex.encoding = THREE.sRGBEncoding;
+  orthoTex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+  orthoTex.needsUpdate = true;
+  const groundMesh = new THREE.Mesh(gGeo, new THREE.MeshStandardMaterial({ map: orthoTex, color: 0xd0d0d0, roughness: 1 }));
+  groundMesh.receiveShadow = true;
+  scene.add(groundMesh);
+
+  // Surroundings so the square does not float in the void.
+  const avg = data.ground.h.reduce((a, b) => a + b, 0) / data.ground.h.length;
+  const apron = new THREE.Mesh(new THREE.PlaneGeometry(6000, 6000),
+    new THREE.MeshStandardMaterial({ color: 0x55633c, roughness: 1 }));
+  apron.rotation.x = -Math.PI / 2;
+  apron.position.y = Math.min(...data.ground.h) - 0.3;
+  apron.receiveShadow = true;
+  scene.add(apron);
+
+  // Buildings: one mesh per wall colour (window texture), one for plain walls, one for roofs.
+  const facade = facadeTexture();
+  const wallBuilders = WALL_COLORS.map(() => new MeshBuilder());
+  const plain = new MeshBuilder();
+  const roofs = new MeshBuilder();
+  const white = new THREE.Color(1, 1, 1);
+  let seed = 7;
+  const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+
+  for (const b of data.buildings) {
+    const pts = b.pts;
+    // roof colour: average orthophoto colour inside the footprint, a bit more saturated
+    let r = 0, g = 0, bl = 0, n = 0;
+    const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
+    for (let k = 0; k < 60; k++) {
+      const x = Math.min(...xs) + rnd() * (Math.max(...xs) - Math.min(...xs));
+      const y = Math.min(...ys) + rnd() * (Math.max(...ys) - Math.min(...ys));
+      if (!inside(x, y, pts)) continue;
+      const [cr, cg, cb] = orthoAt(x, y);
+      r += cr; g += cg; bl += cb; n++;
+    }
+    const roofColor = new THREE.Color();
+    if (n) roofColor.setRGB(r / n / 255, g / n / 255, bl / n / 255).convertSRGBToLinear();
+    else roofColor.setRGB(0.35, 0.2, 0.15);
+    const hsl = {};
+    roofColor.getHSL(hsl);
+    roofColor.setHSL(hsl.h, Math.min(1, hsl.s * 1.3), Math.min(0.35, hsl.l * 0.8));
+
+    const small = b.eave - b.base < 3.6 || ['garage', 'garages', 'shed', 'carport'].includes(b.kind);
+    const walls = small ? plain : wallBuilders[Math.floor(rnd() * WALL_COLORS.length)];
+    addWalls(walls, pts, b.base - 0.6, b.eave, white, !small);
+    if (b.roof === 'flat' || !b.rect) {
+      addFlatRoof(roofs, pts, b.eave, roofColor);
+    } else {
+      addPitchedRoof(roofs, small ? plain : walls, b, roofColor, white);
+    }
+  }
+  const addMesh = (mb, material) => {
+    if (!mb.pos.length) return;
+    const m = new THREE.Mesh(mb.build(), material);
+    m.castShadow = m.receiveShadow = true;
+    scene.add(m);
+  };
+  WALL_COLORS.forEach((c, i) => addMesh(wallBuilders[i],
+    new THREE.MeshStandardMaterial({ map: facade, color: c, roughness: 0.9, side: THREE.DoubleSide })));
+  addMesh(plain, new THREE.MeshStandardMaterial({ color: 0xd8d2c6, roughness: 0.95, side: THREE.DoubleSide }));
+  addMesh(roofs, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.75, side: THREE.DoubleSide }));
+
+  addTrees(data.trees, rnd);
+
+  frameScene(half, avg);
+  return data;
+}
+
+function inside(x, y, pts) {
+  let c = false;
+  for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+    const [xi, yi] = pts[i], [xj, yj] = pts[j];
+    if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) c = !c;
+  }
+  return c;
+}
+
+// ---------------------------------------------------------------- trees
+function addTrees(trees, rnd) {
+  const leafy = trees.filter(() => rnd() > 0.25), conifers = trees.filter(t => !leafy.includes(t));
+  const trunkGeo = new THREE.CylinderGeometry(0.18, 0.28, 1, 6);
+  trunkGeo.translate(0, 0.5, 0);
+  const crownGeo = new THREE.IcosahedronGeometry(1, 1);
+  const coneGeo = new THREE.ConeGeometry(1, 1, 8);
+  coneGeo.translate(0, 0.5, 0);
+  const trunkMat = new THREE.MeshStandardMaterial({ color: 0x5a4632, roughness: 1 });
+  const leafMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9, flatShading: true });
+
+  const trunks = new THREE.InstancedMesh(trunkGeo, trunkMat, trees.length);
+  const crowns = new THREE.InstancedMesh(crownGeo, leafMat, leafy.length);
+  const cones = new THREE.InstancedMesh(coneGeo, leafMat, conifers.length);
+  const m = new THREE.Matrix4(), q = new THREE.Quaternion(), col = new THREE.Color();
+  const up = new THREE.Vector3(0, 1, 0);
+  trees.forEach(([x, y, g, h, r], i) => {
+    const conifer = conifers.includes(trees[i]);
+    const trunkH = conifer ? h * 0.25 : h * 0.4;
+    m.compose(new THREE.Vector3(x, g, -y), q, new THREE.Vector3(1, trunkH, 1));
+    trunks.setMatrixAt(i, m);
+  });
+  leafy.forEach(([x, y, g, h, r], i) => {
+    q.setFromAxisAngle(up, rnd() * Math.PI);
+    const ry = Math.max(r, (h * 0.62) / 2);
+    m.compose(new THREE.Vector3(x, g + h - ry, -y), q, new THREE.Vector3(r, ry, r * (0.85 + rnd() * 0.3)));
+    crowns.setMatrixAt(i, m);
+    crowns.setColorAt(i, col.setHSL(0.24 + rnd() * 0.06, 0.5 + rnd() * 0.2, 0.06 + rnd() * 0.05));
+  });
+  conifers.forEach(([x, y, g, h, r], i) => {
+    q.setFromAxisAngle(up, rnd() * Math.PI);
+    m.compose(new THREE.Vector3(x, g + h * 0.2, -y), q, new THREE.Vector3(r * 0.8, h * 0.8, r * 0.8));
+    cones.setMatrixAt(i, m);
+    cones.setColorAt(i, col.setHSL(0.32 + rnd() * 0.05, 0.45 + rnd() * 0.15, 0.04 + rnd() * 0.03));
+  });
+  for (const mesh of [trunks, crowns, cones]) {
+    mesh.castShadow = mesh.receiveShadow = true;
+    scene.add(mesh);
+  }
+}
+
+// ---------------------------------------------------------------- camera
+const orbit = { target: new THREE.Vector3(), dist: 260, az: -0.6, pol: 1.05, auto: true };
+
+function frameScene(half, y) {
+  orbit.target.set(0, y + 5, 0);
+  applyOrbit();
+}
+
+function applyOrbit() {
+  orbit.pol = Math.min(1.45, Math.max(0.15, orbit.pol));
+  orbit.dist = Math.min(900, Math.max(15, orbit.dist));
+  const t = orbit.target;
+  camera.position.set(
+    t.x + orbit.dist * Math.sin(orbit.pol) * Math.sin(orbit.az),
+    t.y + orbit.dist * Math.cos(orbit.pol),
+    t.z + orbit.dist * Math.sin(orbit.pol) * Math.cos(orbit.az));
+  camera.lookAt(t);
+}
+
+let drag = null;
+renderer.domElement.addEventListener('pointerdown', (e) => {
+  drag = { x: e.clientX, y: e.clientY, pan: e.shiftKey || e.button === 2 };
+  orbit.auto = false;
+});
+addEventListener('pointerup', () => { drag = null; });
+addEventListener('pointermove', (e) => {
+  if (!drag) return;
+  const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+  drag.x = e.clientX; drag.y = e.clientY;
+  if (drag.pan) {
+    const k = orbit.dist / 700;
+    const fx = Math.cos(orbit.az), fz = -Math.sin(orbit.az);
+    orbit.target.x -= (dx * fx + dy * Math.sin(orbit.az)) * k;
+    orbit.target.z -= (dx * fz + dy * Math.cos(orbit.az)) * k;
+  } else {
+    orbit.az -= dx * 0.005;
+    orbit.pol -= dy * 0.005;
+  }
+  applyOrbit();
+});
+renderer.domElement.addEventListener('contextmenu', (e) => e.preventDefault());
+renderer.domElement.addEventListener('wheel', (e) => {
+  orbit.dist *= Math.exp(e.deltaY * 0.001);
+  orbit.auto = false;
+  applyOrbit();
+  e.preventDefault();
+}, { passive: false });
+
+const keys = new Set();
+addEventListener('keydown', (e) => {
+  keys.add(e.code);
+  if (e.code === 'Space') { orbit.auto = !orbit.auto; e.preventDefault(); }
+  if (e.code === 'KeyH') document.getElementById('help').hidden ^= true;
+  if (e.code === 'KeyF') document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
+  if (e.code.startsWith('Arrow')) e.preventDefault();
+});
+addEventListener('keyup', (e) => keys.delete(e.code));
+
+addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  fitRenderer();
+});
+
+// ---------------------------------------------------------------- loop
+const hud = document.getElementById('hud');
+let last = performance.now(), frames = 0, fpsT = last;
+function loop(now) {
+  const dt = Math.min(0.1, (now - last) / 1000);
+  last = now;
+  const k = (a, b) => (keys.has(b) ? 1 : 0) - (keys.has(a) ? 1 : 0);
+  if (orbit.auto) orbit.az += dt * 0.06;
+  orbit.az += k('ArrowLeft', 'ArrowRight') * dt * 1.2;
+  orbit.pol += k('ArrowUp', 'ArrowDown') * dt * 0.8;
+  orbit.dist *= Math.exp(k('KeyW', 'KeyS') * dt * 1.2);
+  applyOrbit();
+  renderer.render(scene, camera);
+  frames++;
+  if (now - fpsT > 500) {
+    hud.textContent = `Sample · Palúdzka, Liptovský Mikuláš\n${Math.round(frames * 1000 / (now - fpsT))} fps`;
+    frames = 0; fpsT = now;
+  }
+  requestAnimationFrame(loop);
+}
+
+build().then(() => requestAnimationFrame(loop)).catch((err) => {
+  hud.textContent = 'Failed to load the scene: ' + err.message;
+  console.error(err);
+});
+</script>
+</body>
+</html>

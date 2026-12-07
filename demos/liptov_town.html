@@ -1,0 +1,1515 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tilt Pilot · Liptovský Mikuláš · game-style town</title>
+<style>
+  :root {
+    --panel: rgba(12, 15, 34, .74);
+    --line: rgba(255, 255, 255, .14);
+    --text: #f6f2ea;
+    --dim: #a3a9c4;
+    --gold: #ffc23d;
+    --hot: #ff4466;
+    --mint: #3ddc97;
+    --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  html, body {
+    margin: 0; height: 100%; overflow: hidden;
+    background: #a9c8e8; color: var(--text);
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    -webkit-user-select: none; user-select: none;
+  }
+  canvas#c { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+
+  #stats {
+    position: fixed; top: 16px; left: 16px;
+    display: flex; background: var(--panel); border: 1px solid var(--line);
+    border-radius: 12px; backdrop-filter: blur(8px); overflow: hidden;
+  }
+  .stat { padding: 8px 20px 9px; text-align: center; border-left: 1px solid var(--line); min-width: 84px; }
+  .stat:first-child { border-left: 0; }
+  .stat small { display: block; font-size: 10px; letter-spacing: .14em; color: var(--dim); font-weight: 600; }
+  .stat b { font-family: var(--mono); font-size: 21px; font-variant-numeric: tabular-nums; line-height: 1.25; }
+  .stat b.place { font-family: inherit; font-size: 15px; line-height: 1.75; }
+  #score { color: var(--gold); }
+  #lives { color: var(--hot); letter-spacing: 2px; }
+  #time.low { color: var(--hot); }
+  body:not(.game) .game-only { display: none; }
+
+  #banner {
+    position: fixed; top: 92px; left: 50%; transform: translateX(-50%);
+    background: var(--hot); color: #fff; font-weight: 800; letter-spacing: .28em; font-size: 14px;
+    padding: 8px 20px 8px 24px; border-radius: 6px; box-shadow: 0 0 26px rgba(255, 68, 102, .7);
+    opacity: 0; transition: opacity .12s; pointer-events: none;
+  }
+  #banner.show { opacity: 1; }
+  .pop {
+    position: fixed; left: 50%; top: 40%; transform: translate(-50%, 0);
+    font-family: var(--mono); font-weight: 800; font-size: 30px; color: var(--gold);
+    text-shadow: 0 2px 0 rgba(0, 0, 0, .45); pointer-events: none; animation: pop .9s ease-out forwards;
+  }
+  .pop.miss { color: #fff; opacity: .8; font-size: 20px; }
+  @keyframes pop { from { opacity: 1; transform: translate(-50%, 0) scale(.8); } to { opacity: 0; transform: translate(-50%, -90px) scale(1.15); } }
+  #flash { position: fixed; inset: 0; background: #fff; opacity: 0; pointer-events: none; }
+  #arrow {
+    position: fixed; left: 0; top: 0; width: 0; height: 0; pointer-events: none;
+    border-left: 13px solid transparent; border-right: 13px solid transparent; border-bottom: 24px solid var(--gold);
+    filter: drop-shadow(0 0 8px rgba(255, 194, 61, .9)); margin: -12px 0 0 -13px;
+  }
+
+  #tools { position: fixed; top: 16px; right: 16px; display: flex; gap: 8px; z-index: 10; transition: opacity .35s; }
+  body.clean { cursor: none; }
+  body.clean #tools { opacity: 0; pointer-events: none; }
+  button {
+    font: inherit; color: var(--text); cursor: pointer;
+    background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
+    padding: 9px 14px; font-size: 13px; font-weight: 600; backdrop-filter: blur(8px);
+  }
+  button:hover { border-color: rgba(255, 255, 255, .4); }
+  button:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+  button[disabled] { opacity: .6; cursor: progress; }
+  .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #6b7090; margin-right: 8px; vertical-align: 1px; }
+  .dot.on { background: var(--mint); box-shadow: 0 0 10px var(--mint); }
+  .dot.err { background: var(--hot); }
+
+  #telemetry {
+    position: fixed; left: 16px; bottom: 26px; display: flex; gap: 18px;
+    background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
+    padding: 8px 14px; font-family: var(--mono); font-size: 12px; backdrop-filter: blur(8px);
+    font-variant-numeric: tabular-nums;
+  }
+  #telemetry span { color: var(--dim); margin-right: 6px; }
+  #source { position: fixed; right: 16px; bottom: 26px; font-family: var(--mono); font-size: 11px;
+    letter-spacing: .1em; color: var(--dim); background: var(--panel); border: 1px solid var(--line);
+    border-radius: 10px; padding: 8px 12px; }
+  #help { position: fixed; right: 16px; bottom: 68px; background: var(--panel); border: 1px solid var(--line);
+    border-radius: 10px; padding: 10px 14px; font-size: 12px; color: #c3c8de; line-height: 1.9;
+    backdrop-filter: blur(8px); transition: opacity .35s; }
+  #help h2 { font-size: 10px; letter-spacing: .16em; color: var(--dim); margin: 0 0 2px; }
+  #help div { display: flex; justify-content: space-between; gap: 16px; }
+  body.clean #help { opacity: .55; }
+  #credit { position: fixed; left: 50%; bottom: 6px; transform: translateX(-50%); font-size: 10.5px; color: rgba(255, 255, 255, .85);
+    text-shadow: 0 1px 2px rgba(0, 0, 0, .8); white-space: nowrap; pointer-events: none; }
+
+  #toast {
+    position: fixed; bottom: 74px; left: 50%; transform: translateX(-50%);
+    background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
+    padding: 10px 16px; font-size: 13px; opacity: 0; transition: opacity .25s; pointer-events: none;
+    max-width: 80vw; text-align: center;
+  }
+  #toast.show { opacity: 1; }
+
+  .overlay {
+    position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
+    background: radial-gradient(ellipse at center, rgba(12, 15, 34, .55), rgba(12, 15, 34, .78));
+  }
+  .card { width: min(560px, 92vw); text-align: center; padding: 8px; }
+  .kicker { font-family: var(--mono); font-size: 12px; letter-spacing: .3em; color: var(--gold); }
+  h1 { font-size: clamp(44px, 9vw, 84px); line-height: .95; margin: 10px 0 16px; font-weight: 900; letter-spacing: -.02em; font-style: italic; }
+  h1 span { color: var(--gold); }
+  .card p { color: #d8dbea; font-size: 15px; line-height: 1.55; margin: 0 auto 22px; max-width: 460px; }
+  .big { padding: 13px 22px; font-size: 15px; border-radius: 12px; }
+  .primary { background: var(--gold); color: #1a1405; border-color: var(--gold); }
+  .primary:hover { border-color: #fff; }
+  .row { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
+  .result { display: flex; justify-content: center; gap: 34px; margin: 6px 0 24px; }
+  .result div small { display: block; font-size: 10px; letter-spacing: .14em; color: var(--dim); font-weight: 600; }
+  .result div b { font-family: var(--mono); font-size: 30px; }
+  .hint { margin-top: 18px; font-size: 12.5px; color: #c3c8de; line-height: 1.9; }
+  kbd { font-family: var(--mono); font-size: 11px; background: rgba(255, 255, 255, .1); border: 1px solid var(--line); border-radius: 5px; padding: 1px 6px; }
+
+  #settings {
+    position: fixed; top: 62px; right: 16px; width: 270px; background: var(--panel);
+    border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; backdrop-filter: blur(10px); font-size: 13px; z-index: 10;
+  }
+  #settings h2 { font-size: 11px; letter-spacing: .16em; color: var(--dim); margin: 0 0 10px; }
+  #settings label { display: flex; align-items: center; gap: 8px; padding: 4px 0; cursor: pointer; }
+  #settings input[type=range] { width: 100%; accent-color: var(--gold); }
+  #settings input[type=checkbox] { accent-color: var(--gold); width: 15px; height: 15px; }
+  #settings select { display: block; width: 100%; margin-top: 4px; font: inherit; color: var(--text); background: rgba(12, 15, 34, .9);
+    border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; cursor: pointer; }
+  #pad { position: relative; width: 96px; height: 96px; margin: 4px auto 10px; border: 1px solid var(--line); border-radius: 10px;
+    background: linear-gradient(var(--line), var(--line)) 50% 50% / 100% 1px no-repeat, linear-gradient(var(--line), var(--line)) 50% 50% / 1px 100% no-repeat; }
+  #padDot { position: absolute; left: 50%; top: 50%; width: 12px; height: 12px; margin: -6px; border-radius: 50%; background: var(--gold); box-shadow: 0 0 10px var(--gold); }
+  #settings button { width: 100%; margin-top: 10px; }
+  #settings { max-height: calc(100vh - 80px); overflow-y: auto; }
+  #settings .note { color: var(--dim); font-size: 11.5px; line-height: 1.5; margin: 0 0 4px; }
+  #fatal { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; padding: 30px; text-align: center; background: #0c0f22; font-size: 15px; line-height: 1.6; }
+  #fatal code { font-family: var(--mono); }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+
+<div id="stats">
+  <div class="stat game-only"><small>SCORE</small><b id="score">0</b></div>
+  <div class="stat game-only"><small>TIME</small><b id="time">60.0</b></div>
+  <div class="stat game-only"><small>RINGS</small><b id="rings">0/30</b></div>
+  <div class="stat game-only"><small>COMBO</small><b id="combo">x1</b></div>
+  <div class="stat game-only"><small>LIVES</small><b id="lives">♥♥♥</b></div>
+  <div class="stat"><small>ABOVE GROUND</small><b id="agl">–</b></div>
+</div>
+
+<div id="tools">
+  <button id="btnFull">Full screen</button>
+  <button id="btnAudio">Audio on</button>
+  <button id="btnSettings" aria-expanded="false">Settings</button>
+</div>
+
+<div id="settings" hidden>
+  <h2>CONTROLLER</h2>
+  <div id="pad"><i id="padDot"></i></div>
+  <label><input type="checkbox" id="optSwap"> Swap roll and pitch axes</label>
+  <label><input type="checkbox" id="optInvRoll"> Invert left / right</label>
+  <label><input type="checkbox" id="optInvPitch"> Invert up / down</label>
+  <label style="display:block; margin-top:6px">Tilt for full deflection: <b id="rangeVal">35°</b>
+    <input type="range" id="optRange" min="15" max="60" step="1" value="35"></label>
+  <label style="display:block; margin-top:6px">Flight speed: <b id="speedVal">120%</b>
+    <input type="range" id="optSpeed" min="80" max="180" step="5" value="120"></label>
+  <label style="display:block; margin-top:6px">Up / down strength: <b id="climbVal">150%</b>
+    <input type="range" id="optClimb" min="100" max="180" step="5" value="150"></label>
+  <label style="display:block; margin-top:6px">Render quality:
+    <select id="optQuality">
+      <option value="hd">HD 720p (fastest)</option>
+      <option value="fhd">Full HD 1080p (default)</option>
+      <option value="qhd">QHD 1440p</option>
+      <option value="native">Native (sharpest)</option>
+    </select></label>
+  <label><input type="checkbox" id="optShadows"> Shadows</label>
+  <button id="btnConnect"><i class="dot" id="connDot"></i><span id="connText">Connect ESP32</span></button>
+  <button id="btnCenter">Re-centre (hold level, press C)</button>
+  <h2 style="margin-top:16px">STEERING WHEEL · GAMEPAD</h2>
+  <p class="note" id="wheelStatus">Not found. Plug it in, then turn the wheel or press a pedal.</p>
+  <label style="display:block; margin-top:6px">Wheel turn for full bank: <b id="wheelVal">90°</b>
+    <input type="range" id="optWheel" min="30" max="270" step="10" value="90"></label>
+  <label><input type="checkbox" id="optPedalSwap"> Swap gas and brake pedals</label>
+  <label><input type="checkbox" id="optWheelInv"> Invert wheel</label>
+</div>
+
+<div id="telemetry">
+  <div><span>SPD</span><b id="tSpd">0</b></div>
+  <div><span>ALT</span><b id="tAlt">0</b></div>
+  <div><span>ROLL</span><b id="tRoll">0°</b></div>
+  <div><span>PITCH</span><b id="tPitch">0°</b></div>
+  <div><span>LAT</span><b id="lat">–</b></div>
+  <div><span>LON</span><b id="lon">–</b></div>
+  <div><span>FPS</span><b id="tFps">0</b></div>
+</div>
+<div id="source">KEYBOARD</div>
+<div id="help" hidden>
+  <h2>CONTROLS</h2>
+  <div><span>Bank left / right</span><span><kbd>←</kbd> <kbd>→</kbd> · <kbd>A</kbd> <kbd>D</kbd></span></div>
+  <div><span>Nose up / down</span><span><kbd>↑</kbd> <kbd>↓</kbd> · <kbd>W</kbd> <kbd>S</kbd></span></div>
+  <div><span>Start · re-centre (BOOT)</span><span><kbd>Space</kbd> · <kbd>Enter</kbd></span></div>
+  <div><span>Back to menu</span><span><kbd>Esc</kbd></span></div>
+  <div><span>Pause · sound · full screen</span><span><kbd>P</kbd> <kbd>M</kbd> <kbd>F</kbd></span></div>
+  <div><span>Hide this help</span><span><kbd>H</kbd></span></div>
+</div>
+<div id="credit"></div>
+<div id="banner">⚠ PROXIMITY ⚠</div>
+<div id="arrow" hidden></div>
+<div id="toast"></div>
+<div id="flash"></div>
+
+<div class="overlay" id="menu">
+  <div class="card">
+    <div class="kicker">LIPTOVSKÝ MIKULÁŠ · GAME-STYLE TOWN</div>
+    <h1>TILT <span>PILOT</span></h1>
+    <p>Take off from Fantázia Liptov Park and thread 30 rings over Liptovský Mikuláš and Palúdzka
+      before the clock runs out. Every house is a 3D model from lidar, with 20 cm aerial photos below.</p>
+    <div class="row">
+      <button class="big primary" id="menuStart" disabled>Loading…</button>
+      <button class="big" id="menuFree" disabled>Free flight</button>
+    </div>
+    <div class="hint">
+      Start the ring race with <kbd>Enter</kbd> or the <kbd>BOOT</kbd> button on the board.<br>
+      <kbd>←</kbd> <kbd>→</kbd> <kbd>↑</kbd> <kbd>↓</kbd> or <kbd>WASD</kbd> tilt a virtual board.<br>
+      Logitech wheel: steer to bank, gas = nose up, brake = nose down, <kbd>✕</kbd> / <kbd>A</kbd> = start.<br>
+      <kbd>Esc</kbd> menu · <kbd>P</kbd> pause · <kbd>F</kbd> full screen · <kbd>H</kbd> help
+    </div>
+  </div>
+</div>
+
+<div class="overlay" id="over" hidden>
+  <div class="card">
+    <div class="kicker" id="overKicker">FLIGHT OVER</div>
+    <h1 id="overTitle">TIME <span>UP</span></h1>
+    <div class="result">
+      <div><small>SCORE</small><b id="overScore">0</b></div>
+      <div><small>RINGS</small><b id="overRings">0/30</b></div>
+      <div><small>BEST</small><b id="overBest">0</b></div>
+    </div>
+    <div class="row">
+      <button class="big primary" id="overStart">Fly again</button>
+      <button class="big" id="overFree">Free flight</button>
+    </div>
+    <div class="hint"><kbd>Enter</kbd> or the <kbd>BOOT</kbd> button</div>
+  </div>
+</div>
+
+<div id="fatal" hidden></div>
+
+<script src="../vendor/three.r128.min.js"></script>
+<script>
+(function () {
+'use strict';
+/*
+ * Free flight over a game-style rebuild of the lidar area of Liptovský Mikuláš.
+ * Data: data/liptov/town/, made by tools/build_liptov_town.py.
+ * Scene axes: x = east, z = south (= -north), y = height above the lowest ground point (metres).
+ * Controls, flight model and camera are the ones of tilt_pilot_liptov.html.
+ */
+const $ = (id) => document.getElementById(id);
+const DATA = '../data/liptov/town/';
+function fatal(html) { $('fatal').innerHTML = html; $('fatal').hidden = false; }
+if (!window.THREE) { fatal('The 3D library could not be loaded (vendor/three.r128.min.js).'); return; }
+
+/* =====================================================================
+   1. CONTROLLER  (Web Serial <- ESP32 "T,roll,pitch" lines; keyboard = virtual board)
+   ===================================================================== */
+const cfg = { swap: true, invRoll: false, invPitch: false, range: 35, speed: 1.2, climb: 1.5, quality: 'fhd', smooth: false, shadows: true,
+  wheelRange: 90, pedalSwap: false, wheelInv: false };
+try { Object.assign(cfg, JSON.parse(localStorage.getItem('tiltpilot.cfg2') || '{}')); } catch (e) {}   // shared with the game
+const saveCfg = () => { try { localStorage.setItem('tiltpilot.cfg2', JSON.stringify(cfg)); } catch (e) {} };
+
+const sensor = { roll: 0, pitch: 0, zeroRoll: 0, zeroPitch: 0, lastT: -1e9, serialT: -1e9, count: 0, hz: 0, needZero: true };
+let port = null, reader = null, connected = false, wantOpen = false;
+
+async function connect() {
+  initAudio();
+  if (connected) { disconnect(); return; }
+  if (!('serial' in navigator)) { toast('Web Serial is not available here. Use Chrome or Edge on a computer.', 5000); return; }
+  try {
+    port = await navigator.serial.requestPort();
+    await port.open({ baudRate: 115200 });
+    try { await port.setSignals({ dataTerminalReady: false, requestToSend: false }); } catch (e) {}
+    connected = true; wantOpen = true; sensor.needZero = true;
+    setConn('on', 'Waiting for data…');
+    readLoop();
+  } catch (e) {
+    if (e && e.name === 'NotFoundError') return;
+    setConn('err', 'Connect ESP32');
+    toast('Could not open the port. Close the Arduino Serial Monitor (it locks the port) and try again.', 6000);
+  }
+}
+
+async function readLoop() {
+  const dec = new TextDecoder();
+  let buf = '';
+  try {
+    while (wantOpen && port.readable) {
+      reader = port.readable.getReader();
+      try {
+        for (;;) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buf += dec.decode(value, { stream: true });
+          let nl;
+          while ((nl = buf.indexOf('\n')) >= 0) { onLine(buf.slice(0, nl).trim()); buf = buf.slice(nl + 1); }
+          if (buf.length > 4000) buf = '';
+        }
+      } finally { reader.releaseLock(); reader = null; }
+      if (!wantOpen) break;
+    }
+  } catch (e) { /* cable pulled */ }
+  try { await port.close(); } catch (e) {}
+  const lost = wantOpen;
+  connected = false; wantOpen = false; port = null;
+  setConn(lost ? 'err' : '', 'Connect ESP32');
+  if (lost) toast('Controller disconnected.');
+}
+
+function disconnect() { wantOpen = false; if (reader) reader.cancel().catch(() => {}); }
+
+function onLine(line, virtual) {
+  if (line.charCodeAt(0) === 84 && line.charCodeAt(1) === 44) {       // "T,"
+    const parts = line.split(',');
+    const r = parseFloat(parts[1]), p = parseFloat(parts[2]);
+    if (!isFinite(r) || !isFinite(p)) return;
+    sensor.roll = r; sensor.pitch = p;
+    sensor.lastT = performance.now(); sensor.count++;
+    if (!virtual) sensor.serialT = sensor.lastT;
+    if (sensor.needZero) { recentre(true); sensor.needZero = false; }
+  } else if (line === 'BTN') {
+    onAction(true);
+  } else if (line === 'READY') {
+    sensor.needZero = true;
+  } else if (line.startsWith('ERR,')) {
+    setConn('err', 'Sensor not found');
+    toast(line.slice(4), 4000);
+  }
+}
+
+function recentre(silent) {
+  sensor.zeroRoll = sensor.roll; sensor.zeroPitch = sensor.pitch;
+  if (!sensorLive()) virtualBoard.level();
+  if (!silent) toast('Centred. This pose is now straight and level.');
+}
+
+const sensorLive = () => connected && performance.now() - sensor.serialT < 400;
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const deadzone = (v) => Math.abs(v) < 1.5 ? 0 : v - Math.sign(v) * 1.5;
+
+function sensorInput(out) {
+  let r = sensor.roll - sensor.zeroRoll, p = sensor.pitch - sensor.zeroPitch;
+  if (cfg.swap) { const t = r; r = p; p = t; }
+  if (cfg.invRoll) r = -r;
+  if (cfg.invPitch) p = -p;
+  out.roll = clamp(deadzone(r) / cfg.range, -1, 1);
+  out.pitch = clamp(deadzone(p) / cfg.range, -1, 1);
+}
+
+setInterval(() => {
+  sensor.hz = sensor.count; sensor.count = 0;
+  if (connected && sensorLive()) setConn('on', 'ESP32 · ' + sensor.hz + ' Hz');
+}, 1000);
+
+function setConn(cls, text) { $('connDot').className = 'dot ' + cls; $('connText').textContent = text; }
+
+/* keyboard -> virtual MPU6050: keys tilt an imaginary board, fed through onLine() like the ESP32 */
+const keys = {};
+const KB_TILT_TIME = 0.4, KB_LEVEL_TIME = 0.3;
+const virtualBoard = {
+  roll: 0, pitch: 0,
+  level() { this.roll = 0; this.pitch = 0; },
+  step(dt) {
+    const full = cfg.range + 1.5;
+    const tr = (keys.ArrowRight || keys.KeyD ? 1 : 0) - (keys.ArrowLeft || keys.KeyA ? 1 : 0);
+    const tp = (keys.ArrowUp || keys.KeyW ? 1 : 0) - (keys.ArrowDown || keys.KeyS ? 1 : 0);
+    this.roll = this.tilt(this.roll, tr * full, full, dt);
+    this.pitch = this.tilt(this.pitch, tp * full, full, dt);
+    let r = cfg.invRoll ? -this.roll : this.roll, p = cfg.invPitch ? -this.pitch : this.pitch;
+    if (cfg.swap) { const t = r; r = p; p = t; }
+    onLine('T,' + (r + sensor.zeroRoll).toFixed(2) + ',' + (p + sensor.zeroPitch).toFixed(2), true);
+  },
+  tilt(v, target, full, dt) {
+    const step = full / (target === 0 ? KB_LEVEL_TIME : KB_TILT_TIME) * dt;
+    return v + clamp(target - v, -step, step);
+  }
+};
+
+addEventListener('keydown', (e) => {
+  if (e.target.tagName === 'SELECT') return;
+  if (e.target.tagName === 'INPUT' && e.target.type !== 'checkbox' && e.target.type !== 'range') return;
+  keys[e.code] = true;
+  if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) e.preventDefault();
+  if (e.repeat) return;
+  if (e.code === 'Enter' || e.code === 'Space') { e.preventDefault(); onAction(false); }
+  if (e.code === 'KeyC') recentre(false);
+  if (e.code === 'KeyH') $('help').hidden = !$('help').hidden;
+  if (e.code === 'KeyP' && state === 'playing') { paused = !paused; toast(paused ? 'Paused. Press P to resume.' : 'Go!'); }
+  if (e.code === 'KeyM') toggleAudio();
+  if (e.code === 'KeyF') toggleFull();
+  if (e.code === 'Escape' && state === 'playing') backToMenu();
+});
+addEventListener('keyup', (e) => { keys[e.code] = false; });
+
+/* Steering wheel (Logitech G29 / G920 / G923 and similar) or a gamepad, through the browser Gamepad API.
+   Wheel: turning banks, gas lifts the nose, brake drops it, right / left paddle do the same as gas / brake,
+   the face buttons (✕ ○ □ △ or A B X Y) act as the BOOT button, Options / Menu pauses.
+   Gamepad with the standard layout: left stick banks and lifts / drops the nose.
+   Browsers only reveal a controller after it has been touched once (a turn, a pedal or a button). */
+const WHEEL_LOCK = 450;                         // degrees from centre to full lock on 900° Logitech wheels
+const wheel = {
+  index: -1, rest: {}, prevBtn: [], paddle: 0, kind: '',
+  get() {
+    const pads = navigator.getGamepads ? navigator.getGamepads() : [];
+    let pad = this.index >= 0 ? pads[this.index] : null;
+    if (!pad || !pad.connected) {
+      pad = null;
+      for (const p of pads) if (p && p.connected && p.axes.length >= 2) { pad = p; break; }
+      if (pad) this.attach(pad); else if (this.index >= 0) this.detach();
+    }
+    return pad;
+  },
+  attach(pad) {
+    this.index = pad.index; this.rest = {}; this.prevBtn = []; this.paddle = 0;
+    const isWheel = /wheel|logitech|046d|g29|g920|g923|racing|driving/i.test(pad.id) || pad.mapping !== 'standard';
+    this.kind = isWheel ? 'wheel' : 'pad';
+    toast((isWheel ? 'Steering wheel' : 'Gamepad') + ' found: ' + pad.id.replace(/\s*\(.*\)\s*/g, ' ').trim(), 3500);
+  },
+  detach() { this.index = -1; this.kind = ''; toast('Controller disconnected.'); },
+  /* pedals: axes that rest at +1 or -1; an axis counts only after it has been seen at rest,
+     because Chrome reports 0 for pedals that were never pressed */
+  pedals(pad) {
+    const list = [];
+    for (let i = 1; i < pad.axes.length; i++) {
+      const v = pad.axes[i];
+      if (Math.abs(v) > 1.05) continue;           // hat switch
+      if (this.rest[i] === undefined && Math.abs(v) > 0.97) this.rest[i] = Math.sign(v);
+      if (this.rest[i] !== undefined) list.push(clamp((1 - v * this.rest[i]) / 2, 0, 1));
+    }
+    return list;
+  },
+  /* writes roll / pitch (-1..1) into out; returns false when no controller is there */
+  read(out, dt) {
+    const pad = this.get();
+    if (!pad) return false;
+    const btn = (k) => !!(pad.buttons[k] && pad.buttons[k].pressed);
+    const pressedNow = (k) => btn(k) && !this.prevBtn[k];
+    if ([0, 1, 2, 3].some(pressedNow)) onAction(true);
+    if (pressedNow(9) && state === 'playing') { paused = !paused; toast(paused ? 'Paused.' : 'Go!'); }
+    this.prevBtn = pad.buttons.map((b) => b.pressed);
+    if (this.kind === 'pad') {
+      const dz = (v) => Math.abs(v) < 0.08 ? 0 : (v - Math.sign(v) * 0.08) / 0.92;
+      out.roll = dz(pad.axes[0]); out.pitch = -dz(pad.axes[1]);
+      return true;
+    }
+    let r = pad.axes[0] * WHEEL_LOCK / cfg.wheelRange;
+    if (Math.abs(r) < 0.03) r = 0;
+    out.roll = clamp(cfg.wheelInv ? -r : r, -1, 1);
+    const ped = this.pedals(pad);
+    let gas = ped[0] || 0, brake = ped[1] || 0;
+    if (cfg.pedalSwap) { const t = gas; gas = brake; brake = t; }
+    const target = (btn(4) ? 1 : 0) - (btn(5) ? 1 : 0);   // paddles: right = up, left = down, eased like the keys
+    this.paddle += clamp(target - this.paddle, -dt / 0.3, dt / 0.3);
+    out.pitch = clamp(gas - brake + this.paddle, -1, 1);
+    return true;
+  },
+  status() {
+    const pad = this.index >= 0 && navigator.getGamepads ? navigator.getGamepads()[this.index] : null;
+    if (!pad) return 'Not found. Plug it in, then turn the wheel or press a pedal.';
+    const n = Object.keys(this.rest).length;
+    return pad.id + (this.kind === 'wheel' ? ' · pedals seen: ' + n + (n < 2 ? ' (press each pedal once)' : '') : ' · left stick');
+  },
+};
+addEventListener('gamepadconnected', () => wheel.get());
+addEventListener('gamepaddisconnected', () => wheel.get());
+addEventListener('blur', () => { for (const k in keys) keys[k] = false; });
+
+/* =====================================================================
+   2. RENDERER, SKY, LIGHT
+   ===================================================================== */
+const QUALITY = { hd: 1280 * 720, fhd: 1920 * 1080, qhd: 2560 * 1440, native: Infinity };
+const renderer = new THREE.WebGLRenderer({ canvas: $('c'), antialias: cfg.smooth === true });
+renderer.outputEncoding = THREE.sRGBEncoding;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 0.85;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFShadowMap;    // soft PCF costs a lot of fill rate over a whole valley
+const MAX_ANISO = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+
+const scene = new THREE.Scene();
+const HAZE = new THREE.Color(0xb9cfe4);
+const FOG_NEAR = 1800, FOG_FAR = 10500;
+scene.fog = new THREE.Fog(HAZE, FOG_NEAR, FOG_FAR);
+const camera = new THREE.PerspectiveCamera(66, 1, 1.5, 30000);
+
+const SUN_DIR = new THREE.Vector3(-300, 260, 160).normalize();   // same light as the street sample
+scene.add(new THREE.HemisphereLight(0xdfeeff, 0x4a5a3a, 0.45));
+const sun = new THREE.DirectionalLight(0xfff1dc, 2.0);
+sun.castShadow = cfg.shadows !== false;
+sun.shadow.mapSize.set(2048, 2048);
+const SHADOW_HALF = 260;                         // m covered by the shadow map around the plane
+Object.assign(sun.shadow.camera, { left: -SHADOW_HALF, right: SHADOW_HALF, top: SHADOW_HALF, bottom: -SHADOW_HALF, near: 10, far: 1600 });
+sun.shadow.bias = -0.0004;
+sun.shadow.normalBias = 0.04;
+scene.add(sun, sun.target);
+
+const sky = new THREE.Mesh(
+  new THREE.SphereGeometry(20000, 32, 16),
+  new THREE.ShaderMaterial({
+    side: THREE.BackSide, depthWrite: false, fog: false,
+    uniforms: { uH: { value: HAZE }, uM: { value: new THREE.Color(0x8db6de) }, uT: { value: new THREE.Color(0x3d6fb8) }, uS: { value: SUN_DIR } },
+    vertexShader: 'varying vec3 vDir; void main(){ vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: `
+      uniform vec3 uH, uM, uT, uS; varying vec3 vDir;
+      void main(){
+        vec3 d = normalize(vDir);
+        vec3 c = mix(uH, uM, smoothstep(0.0, 0.22, d.y));
+        c = mix(c, uT, smoothstep(0.2, 0.8, d.y));
+        float s = max(dot(d, uS), 0.0);
+        c += vec3(1.0, 0.95, 0.85) * pow(s, 400.0) + vec3(1.0, 0.9, 0.7) * pow(s, 12.0) * 0.12;
+        gl_FragColor = vec4(c, 1.0);
+      }`
+  })
+);
+sky.frustumCulled = false;
+sky.renderOrder = 10;                            // drawn last: the depth test skips it behind the ground
+scene.add(sky);
+
+/* =====================================================================
+   3. WORLD
+   ===================================================================== */
+const BAY = 3.2, FLOOR = 2.9, OVERHANG = 0.45;
+const WALL_COLORS = [0xf2ede4, 0xe9e1cf, 0xf4efe6, 0xe6dcc8, 0xdcd8d0, 0xf0e2c6, 0xe8e8e8];
+const HIRES_LOAD = 650, HIRES_DROP = 900;        // m from the view focus to a tile centre: load / dispose its sharp photo
+const HIRES_MAX_ALT = 1400;                      // above this the 0.9 m photo is sharp enough
+let W = null;                                    // world data, set by buildWorld()
+
+function loadImage(url) {
+  return new Promise((ok, fail) => {
+    const img = new Image();
+    img.onload = () => ok(img);
+    img.onerror = () => fail(new Error('missing ' + url));
+    img.src = url;
+  });
+}
+async function loadBinary(url) {
+  const r = await fetch(url);
+  if (!r.ok) throw new Error('missing ' + url);
+  return new Float32Array(await r.arrayBuffer());
+}
+/* Ground is the most pixels on screen: per-vertex (Lambert) light is much cheaper than PBR and the photo has its own light. */
+function groundMaterial(map, color) {
+  return new THREE.MeshLambertMaterial({ map, color: color || 0xc4c4c4 });
+}
+function photoTexture(img) {
+  const t = new THREE.Texture(img);
+  t.encoding = THREE.sRGBEncoding;
+  t.anisotropy = MAX_ANISO;
+  t.needsUpdate = true;
+  return t;
+}
+
+/* --- heights: detailed 5 m grid inside, 50 m ring outside, building roofs as obstacles --- */
+function gridHeight(h, n, step, half, x, z) {
+  const fx = (x + half) / step, fz = (z + half) / step;
+  const i = clamp(Math.floor(fx), 0, n - 2), j = clamp(Math.floor(fz), 0, n - 2);
+  const tx = clamp(fx - i, 0, 1), tz = clamp(fz - j, 0, 1);
+  const k = j * n + i;
+  return (h[k] * (1 - tx) + h[k + 1] * tx) * (1 - tz) + (h[k + n] * (1 - tx) + h[k + n + 1] * tx) * tz;
+}
+function groundHeight(x, z) {
+  const g = W.ground, r = W.ring;
+  if (Math.abs(x) < W.half && Math.abs(z) < W.half) return gridHeight(g.h, g.n, g.step, W.half, x, z);
+  return gridHeight(r.h, r.n, r.step, r.size / 2, x, z);
+}
+const OB_STEP = 2;
+function obstacleHeight(x, z) {                  // ground or roof, whichever is higher
+  const g = groundHeight(x, z);
+  if (Math.abs(x) >= W.half || Math.abs(z) >= W.half) return g;
+  const i = Math.floor((x + W.half) / OB_STEP), j = Math.floor((z + W.half) / OB_STEP);
+  return Math.max(g, W.obstacles[j * W.obN + i]);
+}
+
+/* --- ground of the detailed area: one mesh per photo tile, so each can swap to its sharp photo --- */
+function buildGround(lowTex) {
+  const { h, n, step } = W.ground, half = W.half;
+  const per = W.tile / step;                     // cells per tile
+  const normalAt = (i, j) => {
+    const hx = h[j * n + Math.min(n - 1, i + 1)] - h[j * n + Math.max(0, i - 1)];
+    const hz = h[Math.min(n - 1, j + 1) * n + i] - h[Math.max(0, j - 1) * n + i];
+    const v = new THREE.Vector3(-hx / (2 * step), 1, -hz / (2 * step));
+    return v.normalize();
+  };
+  const lowMat = groundMaterial(lowTex);
+  W.chunks = [];
+  for (let J = 0; J < W.tiles; J++) {
+    for (let I = 0; I < W.tiles; I++) {
+      const c = per + 1, pos = [], nor = [], uv = [], idx = [];
+      const vert = (i, j, dy) => {
+        const nn = normalAt(i, j);
+        pos.push(-half + i * step, h[j * n + i] + dy, -half + j * step);
+        nor.push(nn.x, nn.y, nn.z);
+        uv.push(i / (n - 1), 1 - j / (n - 1));
+        return pos.length / 3 - 1;
+      };
+      for (let j = 0; j < c; j++) for (let i = 0; i < c; i++) vert(I * per + i, J * per + j, 0);
+      for (let j = 0; j < per; j++) {
+        for (let i = 0; i < per; i++) {
+          const a = j * c + i, b = a + 1, d = a + c, e = d + 1;
+          idx.push(a, d, b, b, d, e);
+        }
+      }
+      // skirts on the outer edge hide the seam to the coarser landscape ring
+      const skirt = (cells) => {
+        let prev = null;
+        for (const [i, j] of cells) {
+          const top = j * c + i, bottom = vert(I * per + i, J * per + j, -8);
+          if (prev) idx.push(prev[0], prev[1], top, top, prev[1], bottom, top, prev[1], prev[0], bottom, prev[1], top);
+          prev = [top, bottom];
+        }
+      };
+      const line = (fn) => Array.from({ length: c }, (_, k) => fn(k));
+      if (J === 0) skirt(line((k) => [k, 0]));
+      if (J === W.tiles - 1) skirt(line((k) => [k, per]));
+      if (I === 0) skirt(line((k) => [0, k]));
+      if (I === W.tiles - 1) skirt(line((k) => [per, k]));
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+      g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+      g.setIndex(idx);
+      const m = new THREE.Mesh(g, lowMat);
+      m.receiveShadow = true;
+      scene.add(m);
+      W.chunks.push({ I, J, mesh: m, lowMat, cx: -half + (I + 0.5) * W.tile, cz: -half + (J + 0.5) * W.tile, tex: null, loading: false });
+    }
+  }
+}
+
+/* --- sharp photos: the tiles near the view focus get their 20 cm photo, far ones drop it again --- */
+let hiresBusy = 0;
+function updateHires(fx, fz, alt) {
+  for (const ch of W.chunks) {
+    const d = Math.hypot(ch.cx - fx, ch.cz - fz);
+    if (ch.tex && (d > HIRES_DROP || alt > HIRES_MAX_ALT * 1.2)) {
+      ch.mesh.material.dispose(); ch.tex.dispose();
+      ch.mesh.material = ch.lowMat; ch.tex = null;
+    }
+  }
+  if (hiresBusy >= 1 || alt > HIRES_MAX_ALT) return;   // one at a time: each upload costs a frame
+  let best = null, bestD = HIRES_LOAD;
+  for (const ch of W.chunks) {
+    if (ch.tex || ch.loading) continue;
+    const d = Math.hypot(ch.cx - fx, ch.cz - fz);
+    if (d < bestD) { best = ch; bestD = d; }
+  }
+  if (!best) return;
+  best.loading = true; hiresBusy++;
+  const url = DATA + W.data.ortho.tile.replace('{I}', best.I).replace('{J}', best.J);
+  fetch(url).then((r) => { if (!r.ok) throw new Error(url); return r.blob(); })
+    .then((b) => createImageBitmap(b, { imageOrientation: 'flipY' }))   // decoded off the main thread
+    .then((bmp) => {
+      const t = new THREE.Texture(bmp);
+      t.flipY = false;                           // already flipped by createImageBitmap
+      t.encoding = THREE.sRGBEncoding;
+      t.anisotropy = MAX_ANISO;
+      t.repeat.set(W.tiles, W.tiles);            // the mesh uv spans the whole area; show only this tile
+      t.offset.set(-best.I, -(W.tiles - 1 - best.J));
+      t.needsUpdate = true;
+      best.tex = t;
+      best.mesh.material = groundMaterial(t);
+    })
+    .catch((e) => console.warn('sharp photo failed', e))
+    .finally(() => { best.loading = false; hiresBusy--; });
+}
+
+/* --- landscape ring around the detailed area (50 m grid, 5 m photo), with a hole for the detail --- */
+function buildRing(tex) {
+  const { h, n, step, size } = W.ring, rh = size / 2, half = W.half;
+  const pos = new Float32Array(n * n * 3), uv = new Float32Array(n * n * 2), idx = [];
+  for (let j = 0; j < n; j++) {
+    for (let i = 0; i < n; i++) {
+      const k = j * n + i, x = -rh + i * step, z = -rh + j * step;
+      const inner = Math.abs(x) <= half && Math.abs(z) <= half;
+      pos[k * 3] = x; pos[k * 3 + 1] = h[k] - (inner ? 2 : 0); pos[k * 3 + 2] = z;   // tucked under the detail at the seam
+      uv[k * 2] = i / (n - 1); uv[k * 2 + 1] = 1 - j / (n - 1);
+    }
+  }
+  for (let j = 0; j < n - 1; j++) {
+    for (let i = 0; i < n - 1; i++) {
+      const x0 = -rh + i * step, z0 = -rh + j * step;
+      if (x0 >= -half && x0 + step <= half && z0 >= -half && z0 + step <= half) continue;
+      const a = j * n + i, b = a + 1, c = a + n, d = c + 1;
+      idx.push(a, c, b, b, c, d);
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  scene.add(new THREE.Mesh(g, groundMaterial(tex, 0xc8c8c8)));
+  // beyond the ring: plain land to the horizon
+  const out = new THREE.Mesh(new THREE.PlaneGeometry(80000, 80000).rotateX(-Math.PI / 2),
+    new THREE.MeshLambertMaterial({ color: 0x4f5c3c }));
+  let lo = Infinity;
+  for (let k = 0; k < h.length; k++) lo = Math.min(lo, h[k]);
+  out.position.y = lo - 5;
+  scene.add(out);
+}
+
+/* --- buildings: same models as the street sample --- */
+class MeshBuilder {
+  constructor() { this.pos = []; this.uv = []; this.col = []; }
+  tri(a, b, c, color, uvs) {
+    const ps = [a, b, c];
+    for (let i = 0; i < 3; i++) {
+      const p = ps[i];
+      this.pos.push(p[0], p[1], p[2]);
+      this.col.push(color.r, color.g, color.b);
+      if (uvs) this.uv.push(uvs[i][0], uvs[i][1]); else this.uv.push(0, 0);
+    }
+  }
+  quad(a, b, c, d, color, uvs) {
+    this.tri(a, b, c, color, uvs && [uvs[0], uvs[1], uvs[2]]);
+    this.tri(a, c, d, color, uvs && [uvs[0], uvs[2], uvs[3]]);
+  }
+  build() {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(this.pos, 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(this.uv, 2));
+    g.setAttribute('color', new THREE.Float32BufferAttribute(this.col, 3));
+    g.computeVertexNormals();
+    return g;
+  }
+}
+const P = (x, y, h) => [x, h, -y];               // local east / north / height -> scene
+
+function signedArea(pts) {
+  let a = 0;
+  for (let i = 0; i < pts.length; i++) {
+    const [x1, y1] = pts[i], [x2, y2] = pts[(i + 1) % pts.length];
+    a += x1 * y2 - x2 * y1;
+  }
+  return a / 2;
+}
+function inside(x, y, pts) {
+  let c = false;
+  for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+    const [xi, yi] = pts[i], [xj, yj] = pts[j];
+    if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) c = !c;
+  }
+  return c;
+}
+
+function facadeTexture() {
+  const c = document.createElement('canvas');
+  c.width = 128; c.height = 128;
+  const g = c.getContext('2d');
+  g.fillStyle = '#ffffff'; g.fillRect(0, 0, 128, 128);
+  for (let i = 0; i < 400; i++) { g.fillStyle = `rgba(0,0,0,${Math.random() * 0.035})`; g.fillRect(Math.random() * 128, Math.random() * 128, 2, 2); }
+  g.fillStyle = '#d9d4cb'; g.fillRect(38, 34, 52, 58);
+  const glass = g.createLinearGradient(0, 38, 0, 88);
+  glass.addColorStop(0, '#5b7186'); glass.addColorStop(0.5, '#33465a'); glass.addColorStop(1, '#2a3846');
+  g.fillStyle = glass; g.fillRect(42, 38, 44, 50);
+  g.fillStyle = '#e8e4dc'; g.fillRect(63, 38, 2, 50); g.fillRect(42, 60, 44, 2);
+  g.fillStyle = '#b8b2a8'; g.fillRect(36, 92, 56, 4);
+  g.fillStyle = 'rgba(0,0,0,0.12)'; g.fillRect(0, 124, 128, 4);
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.encoding = THREE.sRGBEncoding;
+  t.anisotropy = MAX_ANISO;
+  return t;
+}
+
+function addWalls(mb, pts, bottom, top, color, windows) {
+  const ring = signedArea(pts) > 0 ? pts : pts.slice().reverse();
+  let u = 0;
+  for (let i = 0; i < ring.length; i++) {
+    const [x1, y1] = ring[i], [x2, y2] = ring[(i + 1) % ring.length];
+    const len = Math.hypot(x2 - x1, y2 - y1);
+    const u2 = u + (windows ? Math.max(1, Math.round(len / BAY)) : len / BAY);
+    const v1 = windows ? Math.max(1, Math.round((top - bottom - 0.3) / FLOOR)) : 0;
+    const uvs = windows ? [[u, 0], [u2, 0], [u2, v1], [u, v1]] : null;
+    mb.quad(P(x1, y1, bottom), P(x2, y2, bottom), P(x2, y2, top), P(x1, y1, top), color, uvs);
+    u = windows ? 0 : u2;
+  }
+}
+function addFlatRoof(mb, pts, h, color) {
+  let tris = [];
+  try { tris = THREE.ShapeUtils.triangulateShape(pts.map(([x, y]) => new THREE.Vector2(x, y)), []); } catch (e) {}
+  const ccw = signedArea(pts) > 0;
+  for (const [a, b, c] of tris) {
+    const [i, j, k] = ccw ? [a, b, c] : [a, c, b];
+    mb.tri(P(pts[i][0], pts[i][1], h), P(pts[j][0], pts[j][1], h), P(pts[k][0], pts[k][1], h), color);
+  }
+}
+function addPitchedRoof(roofs, walls, b, roofColor, wallColor) {
+  const [cx, cy, L, Wd, ang] = b.rect;
+  const c = Math.cos(ang), s = Math.sin(ang);
+  const at = (u, v, h) => P(cx + u * c - v * s, cy + u * s + v * c, h);
+  const hu = L / 2, hv = Wd / 2, o = OVERHANG;
+  const drop = (b.ridge - b.eave) * o / hv;
+  const e = b.eave - drop, r = b.ridge;
+  if (b.roof === 'hipped') {
+    const ru = Math.max(0, hu - hv);
+    roofs.quad(at(-hu - o, -hv - o, e), at(hu + o, -hv - o, e), at(ru, 0, r), at(-ru, 0, r), roofColor);
+    roofs.quad(at(hu + o, hv + o, e), at(-hu - o, hv + o, e), at(-ru, 0, r), at(ru, 0, r), roofColor);
+    roofs.tri(at(hu + o, -hv - o, e), at(hu + o, hv + o, e), at(ru, 0, r), roofColor);
+    roofs.tri(at(-hu - o, hv + o, e), at(-hu - o, -hv - o, e), at(-ru, 0, r), roofColor);
+  } else {
+    roofs.quad(at(-hu - o, -hv - o, e), at(hu + o, -hv - o, e), at(hu + o, 0, r), at(-hu - o, 0, r), roofColor);
+    roofs.quad(at(hu + o, hv + o, e), at(-hu - o, hv + o, e), at(-hu - o, 0, r), at(hu + o, 0, r), roofColor);
+    walls.tri(at(hu, -hv, b.eave), at(hu, hv, b.eave), at(hu, 0, r - 0.05), wallColor);
+    walls.tri(at(-hu, hv, b.eave), at(-hu, -hv, b.eave), at(-hu, 0, r - 0.05), wallColor);
+  }
+}
+
+function buildBuildings(lowImg) {
+  const size = W.size, half = W.half;
+  const oc = document.createElement('canvas');
+  oc.width = lowImg.width; oc.height = lowImg.height;
+  const og = oc.getContext('2d', { willReadFrequently: true });
+  og.drawImage(lowImg, 0, 0);
+  const opx = og.getImageData(0, 0, oc.width, oc.height).data;
+  const orthoAt = (x, y) => {
+    const i = clamp(Math.floor((x + half) / size * oc.width), 0, oc.width - 1);
+    const j = clamp(Math.floor((half - y) / size * oc.height), 0, oc.height - 1);
+    const k = (j * oc.width + i) * 4;
+    return [opx[k], opx[k + 1], opx[k + 2]];
+  };
+
+  // One set of meshes per photo tile, so the camera and the shadow map skip the tiles out of view.
+  const facade = facadeTexture();
+  const tileSets = new Map();
+  const setFor = (x, y) => {
+    const key = tileOf(x, y);
+    if (!tileSets.has(key)) tileSets.set(key, { walls: new MeshBuilder(), plain: new MeshBuilder(), roofs: new MeshBuilder() });
+    return tileSets.get(key);
+  };
+  const wallColors = WALL_COLORS.map((c) => new THREE.Color(c));
+  const white = new THREE.Color(1, 1, 1);
+  let seed = 7;
+  const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  W.rnd = rnd;
+  W.obN = size / OB_STEP;
+  W.obstacles = new Float32Array(W.obN * W.obN).fill(-1e4);
+
+  for (const b of W.data.buildings) {
+    const pts = b.pts;
+    let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+    for (const [x, y] of pts) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
+    let r = 0, g = 0, bl = 0, n = 0;
+    for (let k = 0; k < 40; k++) {
+      const x = x0 + rnd() * (x1 - x0), y = y0 + rnd() * (y1 - y0);
+      if (!inside(x, y, pts)) continue;
+      const [cr, cg, cb] = orthoAt(x, y);
+      r += cr; g += cg; bl += cb; n++;
+    }
+    const roofColor = new THREE.Color();
+    if (n) roofColor.setRGB(r / n / 255, g / n / 255, bl / n / 255).convertSRGBToLinear();
+    else roofColor.setRGB(0.35, 0.2, 0.15);
+    const hsl = {};
+    roofColor.getHSL(hsl);
+    roofColor.setHSL(hsl.h, Math.min(1, hsl.s * 1.3), Math.min(0.35, hsl.l * 0.8));
+
+    const small = b.eave - b.base < 3.6 || ['garage', 'garages', 'shed', 'carport'].includes(b.kind);
+    const set = setFor((x0 + x1) / 2, (y0 + y1) / 2);
+    const walls = small ? set.plain : set.walls;
+    const wallColor = small ? white : wallColors[Math.floor(rnd() * wallColors.length)];
+    addWalls(walls, pts, b.base - 0.6, b.eave, wallColor, !small);
+    if (b.roof === 'flat' || !b.rect) addFlatRoof(set.roofs, pts, b.eave, roofColor);
+    else addPitchedRoof(set.roofs, walls, b, roofColor, wallColor);
+
+    // collision: the roof top over the footprint, on a 2 m grid
+    const i0 = clamp(Math.floor((x0 + half) / OB_STEP), 0, W.obN - 1), i1 = clamp(Math.floor((x1 + half) / OB_STEP), 0, W.obN - 1);
+    const j0 = clamp(Math.floor((half - y1) / OB_STEP), 0, W.obN - 1), j1 = clamp(Math.floor((half - y0) / OB_STEP), 0, W.obN - 1);
+    for (let j = j0; j <= j1; j++) {
+      for (let i = i0; i <= i1; i++) {
+        if (inside(-half + (i + 0.5) * OB_STEP, half - (j + 0.5) * OB_STEP, pts)) {
+          const k = j * W.obN + i;
+          W.obstacles[k] = Math.max(W.obstacles[k], b.ridge);
+        }
+      }
+    }
+  }
+  const addMesh = (mb, material) => {
+    if (!mb.pos.length) return;
+    const m = new THREE.Mesh(mb.build(), material);
+    m.castShadow = m.receiveShadow = true;
+    scene.add(m);
+  };
+  const wallMat = new THREE.MeshStandardMaterial({ map: facade, vertexColors: true, roughness: 0.9, side: THREE.DoubleSide });
+  const plainMat = new THREE.MeshStandardMaterial({ color: 0xd8d2c6, roughness: 0.95, side: THREE.DoubleSide });
+  const roofMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.75, side: THREE.DoubleSide });
+  for (const set of tileSets.values()) {
+    addMesh(set.walls, wallMat);
+    addMesh(set.plain, plainMat);
+    addMesh(set.roofs, roofMat);
+  }
+}
+
+/** Index of the photo tile (column + row * tiles, row 0 = north) holding local point x east, y north. */
+function tileOf(x, y) {
+  const I = clamp(Math.floor((x + W.half) / W.tile), 0, W.tiles - 1);
+  const J = clamp(Math.floor((W.half - y) / W.tile), 0, W.tiles - 1);
+  return J * W.tiles + I;
+}
+
+/* --- trees: instanced trunks, round crowns and conifers at the lidar tree tops --- */
+/* One group of instanced meshes per photo tile: tiles out of view or far away are skipped (see updateTrees). */
+const TREE_DIST = 1600;                          // m from the camera to a tile centre beyond which its trees are hidden
+function buildTrees() {
+  const rnd = W.rnd;
+  const trunkGeo = new THREE.CylinderGeometry(0.18, 0.28, 1, 5);
+  trunkGeo.translate(0, 0.5, 0);
+  const crownGeo = new THREE.IcosahedronGeometry(1, 0);
+  const coneGeo = new THREE.ConeGeometry(1, 1, 7);
+  coneGeo.translate(0, 0.5, 0);
+  const trunkMat = new THREE.MeshStandardMaterial({ color: 0x5a4632, roughness: 1 });
+  const leafMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9, flatShading: true });
+  const byTile = new Map();
+  for (const t of W.data.trees) {
+    const key = tileOf(t[0], t[1]);
+    if (!byTile.has(key)) byTile.set(key, []);
+    byTile.get(key).push(t);
+  }
+  W.treeGroups = [];
+  for (const [key, trees] of byTile) {
+    const group = new THREE.Group();
+    for (const mesh of treeMeshes(trees, rnd, trunkGeo, crownGeo, coneGeo, trunkMat, leafMat)) group.add(mesh);
+    scene.add(group);
+    const I = key % W.tiles, J = Math.floor(key / W.tiles);
+    W.treeGroups.push({ group, cx: -W.half + (I + 0.5) * W.tile, cz: -W.half + (J + 0.5) * W.tile });
+  }
+}
+function updateTrees() {
+  for (const t of W.treeGroups) t.group.visible = Math.hypot(t.cx - camera.position.x, t.cz - camera.position.z) < TREE_DIST;
+}
+function treeMeshes(trees, rnd, trunkGeo, crownGeo, coneGeo, trunkMat, leafMat) {
+  const leafy = [], conifers = [];
+  for (const t of trees) (rnd() > 0.25 ? leafy : conifers).push(t);
+  const trunks = new THREE.InstancedMesh(trunkGeo, trunkMat, trees.length);
+  const crowns = new THREE.InstancedMesh(crownGeo, leafMat, leafy.length);
+  const cones = new THREE.InstancedMesh(coneGeo, leafMat, conifers.length);
+  const m = new THREE.Matrix4(), q = new THREE.Quaternion(), col = new THREE.Color();
+  const up = new THREE.Vector3(0, 1, 0), v = new THREE.Vector3(), s = new THREE.Vector3();
+  let k = 0;
+  const trunk = (x, y, g, h) => { m.compose(v.set(x, g, -y), q.identity(), s.set(1, h, 1)); trunks.setMatrixAt(k++, m); };
+  leafy.forEach(([x, y, g, h, r], i) => {
+    trunk(x, y, g, h * 0.4);
+    q.setFromAxisAngle(up, rnd() * Math.PI);
+    const ry = Math.max(r, (h * 0.62) / 2);
+    m.compose(v.set(x, g + h - ry, -y), q, s.set(r, ry, r * (0.85 + rnd() * 0.3)));
+    crowns.setMatrixAt(i, m);
+    crowns.setColorAt(i, col.setHSL(0.24 + rnd() * 0.06, 0.5 + rnd() * 0.2, 0.06 + rnd() * 0.05));
+  });
+  conifers.forEach(([x, y, g, h, r], i) => {
+    trunk(x, y, g, h * 0.25);
+    q.setFromAxisAngle(up, rnd() * Math.PI);
+    m.compose(v.set(x, g + h * 0.2, -y), q, s.set(r * 0.8, h * 0.8, r * 0.8));
+    cones.setMatrixAt(i, m);
+    cones.setColorAt(i, col.setHSL(0.32 + rnd() * 0.05, 0.45 + rnd() * 0.15, 0.04 + rnd() * 0.03));
+  });
+  const meshes = [trunks, crowns, cones].filter((m) => m.count > 0);
+  // InstancedMesh culls by its geometry's bounds (one tree at the origin): give it the tile's bounds instead
+  const box = new THREE.Box3();
+  for (const [x, y, g, h] of trees) { box.expandByPoint(v.set(x, g, -y)); box.expandByPoint(v.set(x, g + h, -y)); }
+  box.expandByScalar(6);
+  const sphere = box.getBoundingSphere(new THREE.Sphere());
+  for (const mesh of meshes) {
+    mesh.castShadow = true; mesh.receiveShadow = true;
+    mesh.geometry = mesh.geometry.clone();       // own bounds per tile (the vertex data is small)
+    mesh.geometry.boundingSphere = sphere;
+    mesh.geometry.boundingBox = box;
+  }
+  return meshes;
+}
+
+async function buildWorld() {
+  const setStatus = (t) => { $('menuStart').textContent = t; };
+  setStatus('Loading map data…');
+  const r = await fetch(DATA + 'scene.json');
+  if (!r.ok) throw new Error('missing scene.json');
+  const data = await r.json();
+  const [gh, rh, lowImg, ringImg] = await Promise.all([
+    loadBinary(DATA + data.ground.file), loadBinary(DATA + data.ring.file),
+    loadImage(DATA + data.ortho.low), loadImage(DATA + data.ortho.ring),
+  ]);
+  W = {
+    data, size: data.size, half: data.size / 2, tile: data.tile, tiles: data.tiles,
+    ground: { h: gh, n: data.ground.n, step: data.ground.step },
+    ring: { h: rh, n: data.ring.n, step: data.ring.step, size: data.ring.size },
+  };
+  $('credit').textContent = data.attribution;
+  setStatus('Building ' + data.buildings.length + ' houses…');
+  await new Promise((ok) => setTimeout(ok, 30));  // let the label paint
+  buildGround(photoTexture(lowImg));
+  buildRing(photoTexture(ringImg));
+  buildBuildings(lowImg);
+  buildTrees();
+}
+
+/* =====================================================================
+   4. PLANE
+   ===================================================================== */
+const plane = new THREE.Group();
+let prop;
+{
+  const red = new THREE.MeshStandardMaterial({ color: 0xd9233f, roughness: 0.5 });
+  const white = new THREE.MeshStandardMaterial({ color: 0xf5f1e8, roughness: 0.6 });
+  const dark = new THREE.MeshStandardMaterial({ color: 0x23242e, roughness: 0.7 });
+  const add = (geo, mat, x, y, z) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = true; plane.add(m); return m; };
+  const body = add(new THREE.SphereGeometry(1, 16, 12), red, 0, 0, 0); body.scale.set(1.05, 1.1, 3.3);
+  add(new THREE.BoxGeometry(12, 0.22, 1.9), white, 0, 0.55, -0.5);
+  add(new THREE.BoxGeometry(4.4, 0.18, 1.1), white, 0, 0.25, 2.7);
+  add(new THREE.BoxGeometry(0.2, 1.7, 1.2), white, 0, 1.0, 2.75);
+  add(new THREE.BoxGeometry(0.25, 0.9, 0.25), dark, -1.1, -1.0, -0.6);
+  add(new THREE.BoxGeometry(0.25, 0.9, 0.25), dark, 1.1, -1.0, -0.6);
+  add(new THREE.BoxGeometry(0.35, 0.7, 0.9), dark, -1.1, -1.5, -0.6);
+  add(new THREE.BoxGeometry(0.35, 0.7, 0.9), dark, 1.1, -1.5, -0.6);
+  add(new THREE.BoxGeometry(0.5, 0.3, 0.5), new THREE.MeshBasicMaterial({ color: 0xff2d55 }), -6.1, 0.55, -0.5);
+  add(new THREE.BoxGeometry(0.5, 0.3, 0.5), new THREE.MeshBasicMaterial({ color: 0x2dff9a }), 6.1, 0.55, -0.5);
+  prop = add(new THREE.BoxGeometry(3.6, 0.22, 0.08), dark, 0, 0, -3.35);
+  plane.rotation.order = 'YXZ';
+  scene.add(plane);
+}
+
+const RING_R = 14;
+const ringGeo = new THREE.TorusGeometry(RING_R, 2.0, 12, 56);
+const glowGeo = new THREE.TorusGeometry(RING_R, 4.5, 10, 56);
+const RING_LOOKS = [                             // the next ring bright, the two after it fainter
+  { color: 0xff7a00, opacity: 1, glow: 0.45 },
+  { color: 0xffb428, opacity: 0.7, glow: 0.2 },
+  { color: 0xffd27a, opacity: 0.45, glow: 0.1 },
+];
+/* each ring: a solid tube in a soft additive halo, so it stands out against roofs, trees and the sky */
+const ringMeshes = RING_LOOKS.map((look) => {
+  const g = new THREE.Group();
+  g.add(new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({
+    color: look.color, fog: false, transparent: look.opacity < 1, opacity: look.opacity })));
+  g.add(new THREE.Mesh(glowGeo, new THREE.MeshBasicMaterial({
+    color: 0xffd060, fog: false, transparent: true, opacity: look.glow,
+    blending: THREE.AdditiveBlending, depthWrite: false })));
+  g.visible = false; scene.add(g);
+  return g;
+});
+const RING_MIN_PX = 0.06;                        // far rings grow so they never shrink below ~6 % of the screen height
+const beam = new THREE.Mesh(new THREE.CylinderGeometry(2.2, 2.2, 700, 8),
+  new THREE.MeshBasicMaterial({ color: 0xffb428, fog: false, transparent: true, opacity: 0.4,
+    blending: THREE.AdditiveBlending, depthWrite: false }));
+beam.visible = false; scene.add(beam);
+
+/* =====================================================================
+   5. GAME: a ring race that starts at Fantázia Liptov Park
+   ===================================================================== */
+const START_LATLON = { lat: 49.0971256, lon: 19.5963167 };   // Fantázia Liptov Park (OpenStreetMap node 12668942104)
+const CONV = 1.07 * Math.PI / 180;               // UTM 34 grid north vs true north here
+function toLocal(lat, lon) {                     // inverse of the HUD conversion below
+  const c = W.data.center, a = (lat - c.lat) * 111320, b = (lon - c.lon) * 111320 * Math.cos(c.lat * Math.PI / 180);
+  return { x: a * Math.sin(CONV) + b * Math.cos(CONV), z: -(a * Math.cos(CONV) - b * Math.sin(CONV)) };
+}
+let START = { x: 0, z: 0 };                      // set once the world is loaded
+
+const TOTAL = 30;
+let course = [];
+/* Rings wander from the park through the town: each one 200-280 m after the last, turning a little,
+   sometimes sharply, and kept inside the lidar square; always high enough to clear the roofs around it. */
+function buildCourse() {
+  course = [];
+  const R = Math.random, lim = W.half - 220;
+  const cx = (START.x + 0) / 2, cz = (START.z + 0) / 2;   // the course drifts towards the middle of the square
+  let x = START.x, z = START.z, a = Math.atan2(cz - z, cx - x);
+  for (let k = 0; k < TOTAL; k++) {
+    if (k > 0) a += (R() < 0.3 ? (R() < 0.5 ? -1 : 1) * (0.55 + R() * 0.45) : (R() - 0.5) * 0.5);
+    const step = (k === 0 ? 260 : 200 + R() * 80);
+    let nx = x + Math.cos(a) * step, nz = z + Math.sin(a) * step;
+    if (Math.abs(nx) > lim || Math.abs(nz) > lim) {   // would leave the square: turn towards the middle
+      a = Math.atan2(-z, -x) + (R() - 0.5) * 0.6;
+      nx = x + Math.cos(a) * step; nz = z + Math.sin(a) * step;
+    }
+    x = nx; z = nz;
+    const dx = Math.cos(a), dz = Math.sin(a);
+    let top = groundHeight(x, z) + 30;
+    for (let s = -1; s <= 1; s++) for (let t = -1; t <= 1; t++) {
+      top = Math.max(top, obstacleHeight(x + s * (RING_R + 6), z + t * (RING_R + 6)) + RING_R + 8);
+    }
+    course.push({ x, y: top + R() * 35, z, dx, dz });
+  }
+}
+
+let state = 'loading';       // 'loading' | 'menu' | 'playing' | 'over'
+let mode = 'race';           // 'race' (rings, clock, lives) | 'free'
+let paused = false;
+const ORBIT_R = 1100, CRUISE_AGL = 230;          // menu autopilot: a slow circle over the houses
+const pos = new THREE.Vector3(ORBIT_R, 300, 0);
+let yaw = Math.PI, bank = 0, pitchA = 0, speed = 40, clock = 0, edgeToastT = -99;
+let score = 0, timeLeft = 60, ringsGot = 0, ringIdx = 0, combo = 1, lives = 3;
+let lastRingT = -99, invuln = 0, proxAcc = 0, shake = 0, hitGround = false;
+let best = 0;
+try { best = parseInt(localStorage.getItem('tiltpilot.town.best') || '0', 10) || 0; } catch (e) {}
+const racing = () => state === 'playing' && mode === 'race';
+const input = { roll: 0, pitch: 0 };
+const camPos = new THREE.Vector3(pos.x, pos.y + 8, pos.z + 26);
+
+function goFull() {
+  const el = document.documentElement;
+  if (!document.fullscreenElement && el.requestFullscreen) el.requestFullscreen().catch(() => {});
+}
+function toggleFull() { if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); else goFull(); }
+document.addEventListener('fullscreenchange', () => {
+  $('btnFull').textContent = document.fullscreenElement ? 'Exit full screen' : 'Full screen';
+});
+let lastMouse = 0;
+addEventListener('mousemove', () => { lastMouse = performance.now(); });
+
+/* put the plane over the park, heading for (x, z) */
+function placeAtStart(tx, tz) {
+  yaw = Math.atan2(-(tx - START.x), -(tz - START.z));
+  pos.set(START.x, obstacleHeight(START.x, START.z) + 45, START.z);
+  bank = 0; pitchA = 0;
+  camPos.set(pos.x + Math.sin(yaw) * 26, pos.y + 8, pos.z + Math.cos(yaw) * 26);
+}
+function startFlight(fromBoard, how) {
+  if (fromBoard !== true) goFull();
+  initAudio();
+  mode = how || 'race';
+  state = 'playing'; paused = false;
+  score = 0; timeLeft = 60; ringsGot = 0; ringIdx = 0; combo = 1; lives = 3;
+  lastRingT = -99; invuln = 1.5; proxAcc = 0; hitGround = false;
+  if (mode === 'race') {
+    buildCourse();
+    placeAtStart(course[0].x, course[0].z);
+    toast('Fantázia Liptov Park. Follow the rings!');
+  } else {
+    course = [];
+    placeAtStart(0, 0);
+    toast('Fantázia Liptov Park. Free flight, no rings.');
+  }
+  if (sensorLive()) recentre(true);
+  $('menu').hidden = true; $('over').hidden = true;
+  placeRings();
+}
+function hideRace() {
+  ringMeshes.forEach((m) => { m.visible = false; }); beam.visible = false;
+  $('banner').classList.remove('show'); $('arrow').hidden = true;
+}
+function backToMenu() { state = 'menu'; paused = false; hideRace(); $('over').hidden = true; $('menu').hidden = false; }
+function endGame(kicker, a, b) {
+  state = 'over';
+  if (score > best) { best = Math.round(score); try { localStorage.setItem('tiltpilot.town.best', String(best)); } catch (e) {} }
+  $('overKicker').textContent = kicker;
+  $('overTitle').innerHTML = a + ' <span>' + b + '</span>';
+  $('overScore').textContent = Math.round(score);
+  $('overRings').textContent = ringsGot + '/' + TOTAL;
+  $('overBest').textContent = best;
+  $('over').hidden = false;
+  hideRace();
+  pos.y = Math.max(pos.y, obstacleHeight(pos.x, pos.z) + 60);
+}
+function onAction(fromBoard) {
+  if (state === 'loading') return;
+  if (state === 'playing') { recentre(false); return; }
+  startFlight(fromBoard, 'race');
+}
+
+/* rings pulse gently; far away they grow so they stay easy to spot (passing through is still checked at RING_R) */
+function scaleRings() {
+  const k = RING_MIN_PX * Math.tan(camera.fov * Math.PI / 360) / RING_R;
+  ringMeshes.forEach((m, i) => {
+    if (!m.visible) return;
+    const pulse = i === 0 ? 1 + Math.sin(clock * 6) * 0.06 : 1;
+    m.scale.setScalar(Math.max(pulse, camera.position.distanceTo(m.position) * k));
+  });
+}
+function placeRings() {
+  for (let k = 0; k < 3; k++) {
+    const r = course[ringIdx + k], m = ringMeshes[k];
+    if (!r || !racing()) { m.visible = false; continue; }
+    m.visible = true; m.position.set(r.x, r.y, r.z);
+    m.rotation.set(0, Math.atan2(r.dx, r.dz), 0);
+  }
+  const r = course[ringIdx];
+  beam.visible = !!r && racing();
+  if (r) beam.position.set(r.x, r.y + 350 + RING_R, r.z);
+}
+function nextRing() {
+  ringIdx++;
+  if (ringIdx >= TOTAL) {
+    score += Math.round(timeLeft) * 10;          // time bonus
+    blip(660, 0.12, 0.2); blip(880, 0.12, 0.2, 0.12); blip(1320, 0.3, 0.2, 0.24);
+    endGame(ringsGot === TOTAL ? 'PERFECT RUN' : 'FLIGHT OVER', 'COURSE', 'COMPLETE');
+    return;
+  }
+  placeRings();
+}
+function crash() {
+  lives--; combo = 1; shake = 0.5;
+  flash(0.85); noise(0.5, 0.35);
+  if (lives <= 0) { endGame('OUT OF LIVES', 'CRASHED', 'OUT'); return; }
+  // back in the air, lined up with the next ring
+  const r = course[ringIdx];
+  const x = r.x - r.dx * 160, z = r.z - r.dz * 160;
+  pos.set(x, Math.max(r.y, obstacleHeight(x, z) + 30), z);
+  yaw = Math.atan2(-r.dx, -r.dz); bank = 0; pitchA = 0; invuln = 2.2;
+  camPos.set(pos.x + Math.sin(yaw) * 26, pos.y + 8, pos.z + Math.cos(yaw) * 26);
+}
+
+function updateRules(dt) {
+  timeLeft -= dt;
+  if (invuln > 0) invuln -= dt;
+  if (timeLeft <= 0) { timeLeft = 0; noise(0.3, 0.2); endGame('FLIGHT OVER', 'TIME', 'UP'); return; }
+  if (hitGround) { hitGround = false; crash(); return; }
+
+  const r = course[ringIdx];
+  const dx = pos.x - r.x, dy = pos.y - r.y, dz = pos.z - r.z;
+  if (dx * dx + dy * dy + dz * dz < (RING_R - 1) * (RING_R - 1)) {
+    combo = (clock - lastRingT < 9 && ringsGot > 0) ? Math.min(combo + 1, 5) : 1;   // quick rings build the multiplier
+    lastRingT = clock; ringsGot++;
+    const pts = 50 * combo;
+    score += pts; timeLeft += 5;
+    pop('+' + pts); flash(0.18, '#ffd76a');
+    blip(880, 0.09, 0.22); blip(1320, 0.16, 0.2, 0.08);
+    nextRing();
+    return;
+  }
+  if (dx * r.dx + dz * r.dz > 40) {              // flew past it
+    combo = 1; pop('MISSED', true); blip(180, 0.2, 0.15);
+    nextRing();
+    return;
+  }
+
+  /* close to roofs or the ground (also a wing's length to each side): bonus points */
+  const sx = Math.cos(yaw) * 9, sz = -Math.sin(yaw) * 9;
+  const under = Math.max(obstacleHeight(pos.x, pos.z), obstacleHeight(pos.x + sx, pos.z + sz), obstacleHeight(pos.x - sx, pos.z - sz));
+  const near = invuln <= 0 && pos.y - under < 14;
+  if (near) {
+    proxAcc += 20 * combo * dt;
+    if (proxAcc >= 1) { const n = Math.floor(proxAcc); score += n; proxAcc -= n; }
+  }
+  $('banner').classList.toggle('show', near);
+}
+const wheelIn = { roll: 0, pitch: 0 };
+function updateInput(dt) {
+  if (!sensorLive()) virtualBoard.step(dt);
+  sensorInput(input);
+  if (!sensorLive() && wheel.read(wheelIn, dt)) {   // wheel and keyboard together: the keys still nudge
+    input.roll = clamp(input.roll + wheelIn.roll, -1, 1);
+    input.pitch = clamp(input.pitch + wheelIn.pitch, -1, 1);
+  }
+}
+
+const MAX_BANK = 1.1, MAX_PITCH = 0.62, TURN_RATE = 1.9;
+const fwd = new THREE.Vector3();
+const angleTo = (from, to) => Math.atan2(Math.sin(to - from), Math.cos(to - from));
+const steerTo = (heading, gain, max) => clamp(-angleTo(yaw, heading) * gain, -max, max);
+
+function updateFlight(dt) {
+  const auto = state !== 'playing';
+  const edge = W.ring.size / 2 - 1500;           // past this the plane turns back
+  let ir = auto ? 0 : input.roll, ip = auto ? 0 : input.pitch;
+  if (auto) {
+    const r = Math.hypot(pos.x, pos.z) || 1, ux = pos.x / r, uz = pos.z / r, pull = 1.5 * (ORBIT_R - r) / ORBIT_R;
+    const dx = -uz + ux * pull, dz = ux + uz * pull;
+    ir = steerTo(Math.atan2(-dx, -dz), 1.5, 0.45);
+    pos.y += (groundHeight(pos.x, pos.z) + CRUISE_AGL - pos.y) * Math.min(1, dt * 0.5);
+    speed = 40;
+  } else {
+    if (Math.abs(pos.x) > edge || Math.abs(pos.z) > edge) {
+      ir = steerTo(Math.atan2(pos.x, pos.z), 2, 1);
+      if (clock - edgeToastT > 4) { edgeToastT = clock; toast('Edge of the map. Turning back.'); }
+    }
+    speed = (48 + (mode === 'race' ? ringsGot * 0.45 : 0)) * cfg.speed;
+  }
+  bank += (ir * MAX_BANK - bank) * Math.min(1, dt * 5.5);
+  pitchA += (ip * MAX_PITCH * cfg.climb - pitchA) * Math.min(1, dt * 4.5 * cfg.climb);
+  yaw -= (bank / MAX_BANK) * TURN_RATE * cfg.speed * dt;
+  fwd.set(-Math.sin(yaw) * Math.cos(pitchA), Math.sin(pitchA), -Math.cos(yaw) * Math.cos(pitchA));
+  pos.addScaledVector(fwd, speed * dt);
+  const lim = W.ring.size / 2 - 200;
+  pos.x = clamp(pos.x, -lim, lim); pos.z = clamp(pos.z, -lim, lim);
+  const floor = obstacleHeight(pos.x, pos.z) + 4;   // free flight: ground and roofs stop the plane, no crash
+  if (pos.y < floor) {
+    if (racing() && invuln <= 0) hitGround = true;   // race: touching a roof or the ground costs a life
+    pos.y = floor; if (pitchA < 0) pitchA *= 0.6;
+  }
+  pos.y = Math.min(pos.y, groundHeight(pos.x, pos.z) + 1600);
+  plane.position.copy(pos);
+  plane.rotation.set(pitchA, yaw, -bank);
+  prop.rotation.z += dt * 40;
+}
+
+const look = new THREE.Vector3(), want = new THREE.Vector3();
+function updateCamera(dt) {
+  want.set(pos.x + Math.sin(yaw) * 26, pos.y + 8 - pitchA * 7, pos.z + Math.cos(yaw) * 26);
+  camPos.lerp(want, 1 - Math.exp(-dt * 6.5));
+  camPos.y = Math.max(camPos.y, obstacleHeight(camPos.x, camPos.z) + 2);
+  camera.position.copy(camPos);
+  if (shake > 0) {
+    shake -= dt;
+    camera.position.x += (Math.random() - 0.5) * shake * 5;
+    camera.position.y += (Math.random() - 0.5) * shake * 5;
+  }
+  const roll = bank * 0.5;
+  camera.up.set(Math.cos(yaw) * Math.sin(roll), Math.cos(roll), -Math.sin(yaw) * Math.sin(roll));
+  look.copy(pos).addScaledVector(fwd, 16); look.y += 2.5;
+  camera.lookAt(look);
+  sky.position.copy(camera.position);
+}
+
+/* shadows cover the area ahead of the plane; snapped to whole texels so they do not shimmer */
+const focus = new THREE.Vector3();
+function updateSunAndPhotos() {
+  const agl = pos.y - groundHeight(pos.x, pos.z);
+  const ahead = clamp(agl * 1.2, 60, 600);
+  focus.set(pos.x - Math.sin(yaw) * ahead, 0, pos.z - Math.cos(yaw) * ahead);
+  focus.y = groundHeight(focus.x, focus.z);
+  const texel = 2 * SHADOW_HALF / sun.shadow.mapSize.x;
+  focus.x = Math.round(focus.x / texel) * texel; focus.z = Math.round(focus.z / texel) * texel;
+  sun.target.position.copy(focus);
+  sun.position.copy(focus).addScaledVector(SUN_DIR, 700);
+  if (clock - (updateSunAndPhotos.t || -1) > 0.25) {   // a few checks per second are enough for the photos
+    updateSunAndPhotos.t = clock;
+    updateHires(focus.x, focus.z, agl);
+    updateTrees();
+  }
+}
+
+/* =====================================================================
+   6. HUD, SOUND, LOOP
+   ===================================================================== */
+const hudCache = {};
+function setText(id, v) { if (hudCache[id] !== v) { hudCache[id] = v; $(id).textContent = v; } }
+let fps = 0;
+function updateHud() {
+  const c = W.data.center, mLat = 111320, mLon = 111320 * Math.cos(c.lat * Math.PI / 180);
+  const e = pos.x, n = -pos.z;
+  setText('lat', (c.lat + (n * Math.cos(CONV) + e * Math.sin(CONV)) / mLat).toFixed(4) + '° N');
+  setText('lon', (c.lon + (e * Math.cos(CONV) - n * Math.sin(CONV)) / mLon).toFixed(4) + '° E');
+  setText('agl', Math.round(pos.y - groundHeight(pos.x, pos.z)) + ' m');
+  setText('tSpd', Math.round(speed * 3.6) + ' km/h');
+  setText('tAlt', Math.round(pos.y + W.data.zero - W.data.geoid) + ' m');
+  setText('tRoll', Math.round(bank * 57.3) + '°');
+  setText('tPitch', Math.round(pitchA * 57.3) + '°');
+  setText('tFps', String(fps));
+  setText('source', sensorLive() ? 'ESP32 TILT' : wheel.kind === 'wheel' ? 'STEERING WHEEL' : wheel.kind === 'pad' ? 'GAMEPAD' : 'KEYBOARD · VIRTUAL MPU6050');
+  if (!$('settings').hidden) setText('wheelStatus', wheel.status());
+  $('padDot').style.transform = 'translate(' + (input.roll * 40).toFixed(1) + 'px,' + (-input.pitch * 40).toFixed(1) + 'px)';
+  document.body.classList.toggle('game', mode === 'race' && (state === 'playing' || state === 'over'));
+  setText('score', String(Math.round(score)));
+  setText('time', timeLeft.toFixed(1));
+  $('time').classList.toggle('low', timeLeft < 10 && racing());
+  setText('rings', ringsGot + '/' + TOTAL);
+  setText('combo', 'x' + combo);
+  setText('lives', '♥'.repeat(Math.max(lives, 0)) || '–');
+
+  /* arrow that points at the next ring when it is off screen */
+  const arrow = $('arrow'), r = course[ringIdx];
+  if (!racing() || !r) { arrow.hidden = true; return; }
+  v3.set(r.x, r.y, r.z).applyMatrix4(camera.matrixWorldInverse);
+  const behind = v3.z > 0;
+  v3.applyMatrix4(camera.projectionMatrix);
+  let x = v3.x, y = v3.y;
+  if (behind) { x = -x; y = -y; }
+  if (!behind && Math.abs(x) < 0.9 && Math.abs(y) < 0.86) { arrow.hidden = true; return; }
+  const w = innerWidth, h = innerHeight;
+  const ang = Math.atan2(-y * h, x * w), rad = Math.min(w, h) * 0.36;
+  arrow.hidden = false;
+  arrow.style.transform = 'translate(' + (w / 2 + Math.cos(ang) * rad) + 'px,' + (h / 2 + Math.sin(ang) * rad) + 'px) rotate(' + (ang + Math.PI / 2) + 'rad)';
+}
+const v3 = new THREE.Vector3();
+function pop(text, miss) {
+  const d = document.createElement('div');
+  d.className = 'pop' + (miss ? ' miss' : ''); d.textContent = text;
+  d.addEventListener('animationend', () => d.remove());
+  document.body.appendChild(d);
+}
+function flash(strength, color) {
+  const f = $('flash');
+  f.style.transition = 'none'; f.style.background = color || '#fff'; f.style.opacity = strength;
+  requestAnimationFrame(() => { f.style.transition = 'opacity .5s'; f.style.opacity = 0; });
+}
+
+let toastTimer = 0;
+function toast(msg, ms) {
+  const t = $('toast'); t.textContent = msg; t.classList.add('show');
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), ms || 2200);
+}
+
+let actx = null, engGain = null, engOsc = null, audioOn = true;
+function initAudio() {
+  if (actx) { if (actx.state === 'suspended') actx.resume(); return; }
+  try {
+    actx = new (window.AudioContext || window.webkitAudioContext)();
+    engOsc = actx.createOscillator(); engOsc.type = 'sawtooth'; engOsc.frequency.value = 80;
+    const lp = actx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 380;
+    engGain = actx.createGain(); engGain.gain.value = 0;
+    engOsc.connect(lp); lp.connect(engGain); engGain.connect(actx.destination);
+    engOsc.start();
+  } catch (e) { actx = null; }
+}
+function blip(freq, dur, vol, delay) {
+  if (!actx || !audioOn) return;
+  const t = actx.currentTime + (delay || 0);
+  const o = actx.createOscillator(), g = actx.createGain();
+  o.type = 'triangle'; o.frequency.value = freq;
+  g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+  o.connect(g); g.connect(actx.destination); o.start(t); o.stop(t + dur + 0.02);
+}
+function noise(dur, vol) {
+  if (!actx || !audioOn) return;
+  const n = Math.floor(actx.sampleRate * dur), buf = actx.createBuffer(1, n, actx.sampleRate), d = buf.getChannelData(0);
+  for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / n);
+  const s = actx.createBufferSource(), g = actx.createGain();
+  s.buffer = buf; g.gain.value = vol; s.connect(g); g.connect(actx.destination); s.start();
+}
+function toggleAudio() { audioOn = !audioOn; initAudio(); $('btnAudio').textContent = audioOn ? 'Audio on' : 'Audio off'; }
+
+function resize() {
+  const limit = Math.sqrt((QUALITY[cfg.quality] || QUALITY.fhd) / (innerWidth * innerHeight));
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2, limit));
+  renderer.setSize(innerWidth, innerHeight, false);
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+}
+addEventListener('resize', resize);
+resize();
+
+let lastT = performance.now(), frames = 0, fpsT = lastT;
+function frame(now) {
+  requestAnimationFrame(frame);
+  const dt = Math.min((now - lastT) / 1000, 0.05);
+  lastT = now;
+  frames++;
+  if (now - fpsT > 500) { fps = Math.round(frames * 1000 / (now - fpsT)); frames = 0; fpsT = now; }
+  updateInput(dt);
+  if (!paused) {
+    clock += dt;
+    updateFlight(dt);
+    if (racing()) updateRules(dt);
+    updateCamera(dt);
+    scaleRings();
+    updateSunAndPhotos();
+  }
+  if (engGain) {
+    const on = audioOn && state === 'playing' && !paused;
+    engGain.gain.value += ((on ? 0.045 : 0) - engGain.gain.value) * 0.1;
+    engOsc.frequency.value = 62 + speed * 0.7 - pitchA * 22 + Math.abs(bank) * 8;
+  }
+  document.body.classList.toggle('clean', state === 'playing' && !paused && $('settings').hidden && now - lastMouse > 2500);
+  updateHud();
+  renderer.render(scene, camera);
+}
+
+/* ---------- buttons ---------- */
+$('btnConnect').onclick = connect;
+$('menuStart').onclick = () => startFlight(false, 'race');
+$('menuFree').onclick = () => startFlight(false, 'free');
+$('overStart').onclick = () => startFlight(false, 'race');
+$('overFree').onclick = () => startFlight(false, 'free');
+$('btnFull').onclick = toggleFull;
+$('btnAudio').onclick = toggleAudio;
+$('btnCenter').onclick = () => recentre(false);
+$('btnSettings').onclick = () => {
+  const s = $('settings'); s.hidden = !s.hidden;
+  $('btnSettings').setAttribute('aria-expanded', String(!s.hidden));
+};
+const bind = (id, key, after) => { const el = $(id); el.checked = cfg[key] !== false; el.onchange = () => { cfg[key] = el.checked; saveCfg(); if (after) after(); }; };
+bind('optSwap', 'swap'); bind('optInvRoll', 'invRoll'); bind('optInvPitch', 'invPitch');
+$('optSwap').checked = !!cfg.swap; $('optInvRoll').checked = !!cfg.invRoll; $('optInvPitch').checked = !!cfg.invPitch;
+bind('optShadows', 'shadows', () => { sun.castShadow = cfg.shadows; });
+bind('optPedalSwap', 'pedalSwap'); bind('optWheelInv', 'wheelInv');
+$('optPedalSwap').checked = !!cfg.pedalSwap; $('optWheelInv').checked = !!cfg.wheelInv;
+const slider = (id, valId, get, set, fmt) => {
+  const el = $(id); el.value = get(); $(valId).textContent = fmt(el.value);
+  el.oninput = () => { set(+el.value); $(valId).textContent = fmt(el.value); saveCfg(); };
+};
+slider('optRange', 'rangeVal', () => cfg.range, (v) => { cfg.range = v; }, (v) => v + '°');
+slider('optSpeed', 'speedVal', () => Math.round(cfg.speed * 100), (v) => { cfg.speed = v / 100; }, (v) => v + '%');
+slider('optWheel', 'wheelVal', () => cfg.wheelRange, (v) => { cfg.wheelRange = v; }, (v) => v + '°');
+slider('optClimb', 'climbVal', () => Math.round(cfg.climb * 100), (v) => { cfg.climb = v / 100; }, (v) => v + '%');
+const qual = $('optQuality');
+if (!QUALITY[cfg.quality]) cfg.quality = 'fhd';
+qual.value = cfg.quality;
+qual.onchange = () => { cfg.quality = qual.value; saveCfg(); resize(); qual.blur(); };
+document.querySelectorAll('button').forEach((b) => {
+  b.addEventListener('click', () => b.blur());
+  b.addEventListener('keydown', (e) => { if (e.code === 'Space' || e.code === 'Enter') e.stopPropagation(); });
+});
+
+/* ---------- start ---------- */
+buildWorld().then(() => {
+  pos.y = groundHeight(pos.x, pos.z) + CRUISE_AGL;
+  camPos.set(pos.x, pos.y + 8, pos.z + 26);
+  const p = toLocal(START_LATLON.lat, START_LATLON.lon);
+  START = { x: clamp(p.x, -W.half + 50, W.half - 50), z: clamp(p.z, -W.half + 50, W.half - 50) };
+  state = 'menu';
+  $('menuStart').disabled = false; $('menuStart').textContent = 'Start ring race';
+  $('menuFree').disabled = false;
+  window.townDebug = { W, pos, camera, renderer, scene, input, keys, sensor, virtualBoard, course: () => course };   // handle for inspecting from the console
+  requestAnimationFrame(frame);
+}).catch((err) => {
+  console.error(err);
+  fatal('The town data could not be loaded (' + err.message + ').<br>Run <code>/usr/bin/python3 tools/build_liptov_town.py</code> first.');
+});
+})();
+</script>
+</body>
+</html>

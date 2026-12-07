@@ -1,0 +1,12 @@
+{
+  "source": "DMP 1.0 \u00a9 \u00daGKK SR (CC BY 4.0)",
+  "width": 3769,
+  "height": 3763,
+  "west": 19.553456786046738,
+  "east": 19.605146279250278,
+  "south": 49.06606984210287,
+  "north": 49.09992664587274,
+  "encoding": "uint16 little-endian, row 0 = north, height_bpv = BASE + value / 10, 0 = no data",
+  "base": 0.0,
+  "valid": 14182747
+}

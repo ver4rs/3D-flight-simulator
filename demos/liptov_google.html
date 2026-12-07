@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Demo A – Liptov, Google Photorealistic 3D Tiles</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/cesium@1.148.1/Build/Cesium/Widgets/widgets.css">
+<link rel="stylesheet" href="demo.css">
+<style>
+  #keyForm { top: 50%; left: 50%; transform: translate(-50%, -50%); width: 460px; padding: 20px 24px; }
+  #keyForm[hidden] { display: none; }
+  #keyForm h2 { margin: 0 0 8px; font-size: 18px; }
+  #keyForm p { margin: 6px 0; color: #c9c9c9; }
+  #keyForm input { width: 100%; box-sizing: border-box; margin: 10px 0; padding: 8px; font: inherit;
+    background: #0d1117; color: #fff; border: 1px solid rgba(255, 255, 255, 0.3); border-radius: 6px; }
+  #keyForm button { padding: 8px 16px; font: inherit; cursor: pointer; border: 0; border-radius: 6px;
+    background: #ffd479; color: #111; font-weight: 600; }
+  #keyError { color: #ff8a80; }
+</style>
+<script src="https://cdn.jsdelivr.net/npm/cesium@1.148.1/Build/Cesium/Cesium.js"></script>
+<script src="flight.js"></script>
+</head>
+<body>
+<div id="view"></div>
+<div id="hud" class="panel">Waiting for the API key…</div>
+<div id="help" class="panel">
+  <table>
+    <tr><td>← → / A D</td><td>bank (turn)</td></tr>
+    <tr><td>↑ ↓</td><td>nose down / up</td></tr>
+    <tr><td>W S</td><td>faster / slower</td></tr>
+    <tr><td>Space</td><td>pause</td></tr>
+    <tr><td>M</td><td>mouse look on / off</td></tr>
+    <tr><td>R</td><td>back to start</td></tr>
+    <tr><td>F</td><td>fullscreen</td></tr>
+    <tr><td>H</td><td>hide this help</td></tr>
+    <tr><td>K</td><td>change API key</td></tr>
+  </table>
+</div>
+<form id="keyForm" class="panel" hidden>
+  <h2>Google Maps API key</h2>
+  <p>Photorealistic 3D Tiles need a key from Google Cloud with the <b>Map Tiles API</b> enabled.</p>
+  <p>The key is kept only in this browser (localStorage), never in the project files.</p>
+  <input id="keyInput" type="password" autocomplete="off" placeholder="AIza…" required>
+  <p id="keyError" hidden></p>
+  <button type="submit">Fly</button>
+</form>
+<script>
+'use strict';
+/* Demo A: Google Photorealistic 3D Tiles (real 3D buildings, trees and terrain) rendered by CesiumJS. */
+const KEY_STORAGE = 'demo.googleMapsKey';
+
+const form = document.getElementById('keyForm');
+const keyInput = document.getElementById('keyInput');
+const keyError = document.getElementById('keyError');
+
+function askForKey(message) {
+  keyError.hidden = !message;
+  keyError.textContent = message || '';
+  form.hidden = false;
+  keyInput.focus();
+}
+
+form.addEventListener('submit', (e) => {
+  e.preventDefault();
+  localStorage.setItem(KEY_STORAGE, keyInput.value.trim());
+  location.reload();
+});
+
+window.addEventListener('keydown', (e) => {
+  if (e.code === 'KeyK' && !(e.target instanceof HTMLInputElement)) askForKey();
+});
+
+async function start(key) {
+  const viewer = new Cesium.Viewer('view', {
+    baseLayer: false,
+    geocoder: false, baseLayerPicker: false, timeline: false, animation: false, homeButton: false,
+    sceneModePicker: false, navigationHelpButton: false, fullscreenButton: false,
+    infoBox: false, selectionIndicator: false,
+  });
+  viewer.scene.globe.show = false;           // the 3D tiles bring their own terrain
+
+  let tileset;
+  try {
+    tileset = await Cesium.createGooglePhotorealistic3DTileset({ key, onlyUsingWithGoogleGeocoder: true });
+  } catch (err) {
+    viewer.destroy();
+    askForKey('Google refused the key: ' + (err.message || (err.statusCode ? 'HTTP ' + err.statusCode : err)) + '. Check that the Map Tiles API is enabled.');
+    return;
+  }
+  viewer.scene.primitives.add(tileset);
+
+  // Picking the ground height from the 3D tiles is not free, so do it at most 10× per second.
+  let ground;
+  let groundT = 0;
+  function groundHeight(carto) {
+    const now = performance.now();
+    if (now - groundT > 100) {
+      groundT = now;
+      const h = viewer.scene.sampleHeightSupported ? viewer.scene.sampleHeight(carto) : undefined;
+      ground = h === undefined ? ground : h;
+    }
+    return ground;
+  }
+
+  DemoFlight.startFlight(viewer, {
+    source: 'A · Google Photorealistic 3D Tiles',
+    start: { lon: 19.660, lat: 49.055, height: 950, heading: 320, pitch: -12 },
+    ready: () => tileset.tilesLoaded,
+  groundHeight,
+    status: () => (tileset.tilesLoaded ? 'tiles loaded' : 'loading tiles…'),
+  });
+}
+
+const savedKey = localStorage.getItem(KEY_STORAGE);
+if (savedKey) start(savedKey);
+else askForKey();
+</script>
+</body>
+</html>

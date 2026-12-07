@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tilt Pilot · 3D flight simulator</title>
+<style>
+  :root { --panel: rgba(255, 255, 255, .06); --line: rgba(255, 255, 255, .14); --text: #f6f2ea; --dim: #a3a9c4; --gold: #ffc23d; }
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100vh; background: radial-gradient(ellipse at top, #1d2450, #0c0f22 70%); color: var(--text);
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; padding: 40px 24px; }
+  main { max-width: 980px; margin: 0 auto; }
+  h1 { font-size: clamp(40px, 7vw, 72px); font-weight: 900; font-style: italic; margin: 0 0 6px; letter-spacing: -.02em; }
+  h1 span { color: var(--gold); }
+  h2 { font-size: 13px; letter-spacing: .2em; color: var(--dim); margin: 34px 0 12px; }
+  p.lead { color: #d8dbea; margin: 0 0 10px; font-size: 16px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 14px; }
+  a.card { display: block; text-decoration: none; color: inherit; background: var(--panel); border: 1px solid var(--line);
+    border-radius: 14px; padding: 18px 20px; min-height: 120px; }
+  a.card:hover, a.card:focus-visible { border-color: var(--gold); outline: none; }
+  a.card b { display: block; font-size: 19px; margin-bottom: 6px; }
+  a.card.main { border-color: var(--gold); }
+  a.card small { color: var(--dim); font-size: 13.5px; line-height: 1.5; }
+</style>
+</head>
+<body>
+<main>
+  <h1>TILT <span>PILOT</span></h1>
+  <p class="lead">A paper-plane flight game for an ESP32 tilt board, keyboard, steering wheel or gamepad.</p>
+
+  <h2>PLAY</h2>
+  <div class="grid">
+    <a class="card main" href="demos/liptov_town.html"><b>Liptovský Mikuláš · ring race</b>
+      <small>Start at Fantázia Liptov Park and fly 30 rings over the town rebuilt from lidar. Keyboard, ESP32, Logitech wheel or gamepad.</small></a>
+    <a class="card" href="tilt_pilot_keyboard.html"><b>Tilt Pilot · city</b>
+      <small>The original ring game in an endless made-up city. Keyboard or ESP32.</small></a>
+    <a class="card" href="tilt_pilot_liptov.html"><b>Liptovský Mikuláš · free flight</b>
+      <small>Free flight over a 6 × 6 km area from open map data.</small></a>
+  </div>
+
+  <h2>MAP DEMOS</h2>
+  <div class="grid">
+    <a class="card" href="demos/street_sample.html"><b>One street, game style</b>
+      <small>The first sample of houses and trees measured from lidar.</small></a>
+    <a class="card" href="demos/liptov_lidar.html"><b>Lidar surface</b>
+      <small>ZBGIS orthophoto draped on the DMP 1.0 lidar surface.</small></a>
+    <a class="card" href="demos/liptov_zbgis.html"><b>ZBGIS terrain</b>
+      <small>ZBGIS orthophoto on the DMR 5.0 terrain.</small></a>
+    <a class="card" href="demos/liptov_google.html"><b>Google 3D tiles</b>
+      <small>Google Photorealistic 3D Tiles (needs your own API key).</small></a>
+  </div>
+
+  <h2>ORIGINAL</h2>
+  <div class="grid">
+    <a class="card" href="tilt_pilot_original.html"><b>Original download</b>
+      <small>Tilt Pilot as first downloaded, ESP32 + MPU6050 only.</small></a>
+  </div>
+</main>
+</body>
+</html>

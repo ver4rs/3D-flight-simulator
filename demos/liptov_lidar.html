@@ -1,0 +1,304 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Demo D – Liptov, ZBGIS orthophoto on lidar surface (DMP 1.0)</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/cesium@1.148.1/Build/Cesium/Widgets/widgets.css">
+<link rel="stylesheet" href="demo.css">
+<script src="https://cdn.jsdelivr.net/npm/cesium@1.148.1/Build/Cesium/Cesium.js"></script>
+<script src="flight.js"></script>
+</head>
+<body>
+<div id="view"></div>
+<div id="hud" class="panel">Loading…</div>
+<div id="help" class="panel">
+  <table>
+    <tr><td>← → / A D</td><td>bank (turn)</td></tr>
+    <tr><td>↑ ↓</td><td>nose down / up</td></tr>
+    <tr><td>W S</td><td>faster / slower</td></tr>
+    <tr><td>Space</td><td>pause</td></tr>
+    <tr><td>M</td><td>mouse look on / off</td></tr>
+    <tr><td>R</td><td>back to start</td></tr>
+    <tr><td>F</td><td>fullscreen</td></tr>
+    <tr><td>H</td><td>hide this help</td></tr>
+  </table>
+</div>
+<script type="module">
+/*
+ * Demo D: like demo C, but inside the lidar area the terrain is the DMP 1.0 digital surface
+ * model (1 m, with buildings and trees), so the orthophoto drapes over real roof and tree heights.
+ *  - imagery: ZBGIS orthophoto tile cache (Web Mercator, up to ~20 cm/px)
+ *  - terrain: DMP 1.0 grid from data/liptov/lidar (built by tools/build_liptov_lidar.py),
+ *    DMR 5.0 from the ÚGKK INSPIRE WCS around it, AWS Terrain Tiles everywhere else
+ */
+const ORTHO_URL = 'https://zbgis.skgeodesy.sk/zbgis/rest/services/Ortofoto/MapServer';
+const ORTHO_MAX_LEVEL = 19;                 // ~0.2 m/px at this latitude
+const TERRARIUM_URL = 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/';
+const TERRARIUM_MAX_LEVEL = 15;
+const DMR_WCS = 'https://inspirews.skgeodesy.sk/geoserver/el/ows';
+const DMR_MIN_LEVEL = 14;                   // smaller WCS requests answer in ~2 s, bigger ones take a minute
+const DMR_MAX_LEVEL = 17;                   // ~3 m between samples; deeper tiles are interpolated from it
+const DMR_PARALLEL = 6;
+const SLOVAKIA = { west: 16.8, south: 47.7, east: 22.6, north: 49.65 };
+const GRID = 65;                            // heightmap samples per tile edge
+const GEOID = DemoFlight.GEOID_OFFSET;      // Terrarium and DMP are above sea level, Cesium wants ellipsoidal heights
+const LIDAR_URL = '../data/liptov/lidar/';
+const LIDAR_MIN_LEVEL = 12;                 // coarser tiles keep the smoother DMR/Terrarium heights
+
+const tiling = new Cesium.WebMercatorTilingScheme();
+
+// ---------------------------------------------------------------- Terrarium (global)
+const terrariumCache = new Map();
+function terrariumTile(z, x, y) {
+  const key = `${z}/${x}/${y}`;
+  if (!terrariumCache.has(key)) {
+    terrariumCache.set(key, fetch(`${TERRARIUM_URL}${key}.png`)
+      .then((r) => { if (!r.ok) throw new Error(r.status); return r.blob(); })
+      .then((b) => createImageBitmap(b))
+      .then((img) => {
+        const c = new OffscreenCanvas(256, 256);
+        const ctx = c.getContext('2d', { willReadFrequently: true });
+        ctx.drawImage(img, 0, 0);
+        const px = ctx.getImageData(0, 0, 256, 256).data;
+        const h = new Float32Array(256 * 256);
+        for (let i = 0; i < h.length; i++) {
+          h[i] = px[i * 4] * 256 + px[i * 4 + 1] + px[i * 4 + 2] / 256 - 32768 + GEOID;
+        }
+        return h;
+      }));
+  }
+  return terrariumCache.get(key);
+}
+
+// ---------------------------------------------------------------- DMR 5.0 (Slovakia)
+const dmrCache = new Map();
+const dmrQueue = [];
+let dmrRunning = 0;
+let dmrFailed = 0;
+
+function dmrPump() {
+  while (dmrRunning < DMR_PARALLEL && dmrQueue.length) {
+    const job = dmrQueue.shift();
+    dmrRunning++;
+    job().finally(() => { dmrRunning--; dmrPump(); });
+  }
+}
+
+function dmrGrid(z, x, y) {
+  const key = `${z}/${x}/${y}`;
+  if (!dmrCache.has(key)) {
+    dmrCache.set(key, new Promise((resolve) => {
+      dmrQueue.push(() => fetchDmr(z, x, y).then(resolve, () => { dmrFailed++; resolve(null); }));
+      dmrPump();
+    }));
+  }
+  return dmrCache.get(key);
+}
+
+async function fetchDmr(z, x, y) {
+  const r = tiling.tileXYToRectangle(x, y, z);
+  const w = Cesium.Math.toDegrees(r.west), e = Cesium.Math.toDegrees(r.east);
+  const s = Cesium.Math.toDegrees(r.south), n = Cesium.Math.toDegrees(r.north);
+  // Pad by half a cell so the pixel centres land exactly on the tile edges.
+  const hx = (e - w) / (GRID - 1) / 2, hy = (n - s) / (GRID - 1) / 2;
+  const crs = 'http://www.opengis.net/def/crs/EPSG/0/4326';
+  const q = new URLSearchParams([
+    ['service', 'WCS'], ['version', '2.0.1'], ['request', 'GetCoverage'],
+    ['coverageId', 'el__EL.GridCoverage'], ['format', 'image/tiff'],
+    ['subsettingCrs', crs], ['outputCrs', crs],
+    ['subset', `Long(${w - hx},${e + hx})`], ['subset', `Lat(${s - hy},${n + hy})`],
+    ['scaleSize', `i(${GRID}),j(${GRID})`],
+  ]);
+  const res = await fetch(`${DMR_WCS}?${q}`);
+  if (!res.ok || !(res.headers.get('content-type') || '').includes('tiff')) throw new Error('WCS ' + res.status);
+  const grid = readFloatTiff(await res.arrayBuffer());
+  if (grid.width !== GRID || grid.height !== GRID) throw new Error('unexpected WCS size');
+  return grid.data;
+}
+
+/** Minimal reader for the uncompressed float32 TIFF the WCS returns (strips or tiles). */
+function readFloatTiff(buf) {
+  const dv = new DataView(buf);
+  const le = dv.getUint16(0) === 0x4949;
+  const u16 = (o) => dv.getUint16(o, le), u32 = (o) => dv.getUint32(o, le);
+  const ifd = u32(4);
+  const tags = {};
+  const size = { 3: 2, 4: 4 };
+  for (let k = 0, n = u16(ifd); k < n; k++) {
+    const e = ifd + 2 + k * 12, tag = u16(e), type = u16(e + 2), count = u32(e + 4);
+    if (!size[type]) continue;
+    const off = size[type] * count <= 4 ? e + 8 : u32(e + 8);
+    tags[tag] = Array.from({ length: count }, (_, i) => (type === 3 ? u16(off + i * 2) : u32(off + i * 4)));
+  }
+  const width = tags[256][0], height = tags[257][0];
+  if ((tags[259] || [1])[0] !== 1 || (tags[258] || [32])[0] !== 32) throw new Error('compressed TIFF');
+  const data = new Float32Array(width * height);
+  const put = (row, col, off) => { data[row * width + col] = dv.getFloat32(off, le); };
+  if (tags[322]) {
+    const tw = tags[322][0], th = tags[323][0], across = Math.ceil(width / tw);
+    tags[324].forEach((off, t) => {
+      const tx = (t % across) * tw, ty = Math.floor(t / across) * th;
+      for (let yy = 0; yy < th && ty + yy < height; yy++)
+        for (let xx = 0; xx < tw && tx + xx < width; xx++) put(ty + yy, tx + xx, off + (yy * tw + xx) * 4);
+    });
+  } else {
+    const rps = (tags[278] || [height])[0];
+    tags[273].forEach((off, s) => {
+      for (let yy = 0; yy < rps && s * rps + yy < height; yy++)
+        for (let xx = 0; xx < width; xx++) put(s * rps + yy, xx, off + (yy * width + xx) * 4);
+    });
+  }
+  return { width, height, data };
+}
+
+// ---------------------------------------------------------------- DMP 1.0 lidar surface (local file)
+let lidar = null;                           // { meta, data: Uint16Array }
+
+async function loadLidar() {
+  const meta = await (await fetch(LIDAR_URL + 'dmp.json')).json();
+  const res = await fetch(LIDAR_URL + 'dmp.bin.gz');
+  const raw = await new Response(res.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+  lidar = { meta, data: new Uint16Array(raw) };
+}
+
+/** Ellipsoidal height of the lidar surface at lon/lat (degrees), or NaN outside / no data. */
+function lidarHeight(lon, lat) {
+  const m = lidar.meta;
+  const fx = (lon - m.west) / (m.east - m.west) * (m.width - 1);
+  const fy = (m.north - lat) / (m.north - m.south) * (m.height - 1);
+  if (!(fx >= 0 && fy >= 0 && fx <= m.width - 1 && fy <= m.height - 1)) return NaN;
+  const x0 = Math.min(Math.floor(fx), m.width - 2), y0 = Math.min(Math.floor(fy), m.height - 2);
+  const ax = fx - x0, ay = fy - y0, w = m.width, d = lidar.data, i = y0 * w + x0;
+  const a = d[i], b = d[i + 1], c = d[i + w], e = d[i + w + 1];
+  if (!a || !b || !c || !e) return NaN;
+  const v = (a * (1 - ax) + b * ax) * (1 - ay) + (c * (1 - ax) + e * ax) * ay;
+  return m.base + v / 10 + GEOID;
+}
+
+function tileInsideLidar(r) {
+  const m = lidar.meta, d = Cesium.Math.toDegrees;
+  return d(r.west) >= m.west && d(r.east) <= m.east && d(r.south) >= m.south && d(r.north) <= m.north;
+}
+
+function tileTouchesLidar(r) {
+  const m = lidar.meta, d = Cesium.Math.toDegrees;
+  return d(r.east) > m.west && d(r.west) < m.east && d(r.north) > m.south && d(r.south) < m.north;
+}
+
+// ---------------------------------------------------------------- terrain provider
+function insideSlovakia(x, y, z) {
+  const r = tiling.tileXYToRectangle(x, y, z);
+  const d = Cesium.Math.toDegrees;
+  return d(r.east) > SLOVAKIA.west && d(r.west) < SLOVAKIA.east && d(r.north) > SLOVAKIA.south && d(r.south) < SLOVAKIA.north;
+}
+
+const validHeight = (h) => h > -500 && h < 9000;
+
+async function tileHeights(x, y, level) {
+  const out = new Float32Array(GRID * GRID);
+  const rect = tiling.tileXYToRectangle(x, y, level);
+  const useLidar = level >= LIDAR_MIN_LEVEL && tileTouchesLidar(rect);
+  if (useLidar && tileInsideLidar(rect)) {   // fully covered: no need for the slow WCS
+    fillFromLidar(out, rect);
+    return out;
+  }
+
+  // Coarse global heights from the Terrarium tile (or its ancestor) covering this tile.
+  const zt = Math.min(level, TERRARIUM_MAX_LEVEL), st = level - zt, kt = 1 << st;
+  const tx = x >> st, ty = y >> st;
+  const ter = await terrariumTile(zt, tx, ty).catch(() => null);
+  if (ter) {
+    for (let j = 0; j < GRID; j++) {
+      for (let i = 0; i < GRID; i++) {
+        const px = Cesium.Math.clamp(((x - tx * kt) + i / (GRID - 1)) / kt * 256 - 0.5, 0, 255);
+        const py = Cesium.Math.clamp(((y - ty * kt) + j / (GRID - 1)) / kt * 256 - 0.5, 0, 255);
+        out[j * GRID + i] = bilinear(ter, 256, px, py) || 0;   // NaN (deep ocean) -> 0
+      }
+    }
+  }
+
+  // Precise DMR 5.0 heights on top, where the WCS has data.
+  if (level >= DMR_MIN_LEVEL && insideSlovakia(x, y, level)) {
+    const zd = Math.min(level, DMR_MAX_LEVEL), sd = level - zd, kd = 1 << sd;
+    const dx = x >> sd, dy = y >> sd;
+    const dmr = await dmrGrid(zd, dx, dy);
+    if (dmr) {
+      for (let j = 0; j < GRID; j++) {
+        for (let i = 0; i < GRID; i++) {
+          const gx = ((x - dx * kd) + i / (GRID - 1)) / kd * (GRID - 1);
+          const gy = ((y - dy * kd) + j / (GRID - 1)) / kd * (GRID - 1);
+          const h = bilinear(dmr, GRID, gx, gy);
+          if (validHeight(h)) out[j * GRID + i] = h;
+        }
+      }
+    }
+  }
+  if (useLidar) fillFromLidar(out, rect);
+  return out;
+}
+
+/** Overwrite the samples of a tile that fall inside the lidar grid. */
+function fillFromLidar(out, rect) {
+  const west = Cesium.Math.toDegrees(rect.west), east = Cesium.Math.toDegrees(rect.east);
+  const yN = mercY(rect.north), yS = mercY(rect.south);
+  for (let j = 0; j < GRID; j++) {
+    const lat = Cesium.Math.toDegrees(Math.atan(Math.sinh(yN + (yS - yN) * j / (GRID - 1))));
+    for (let i = 0; i < GRID; i++) {
+      const h = lidarHeight(west + (east - west) * i / (GRID - 1), lat);
+      if (h === h) out[j * GRID + i] = h;    // skip NaN
+    }
+  }
+}
+
+const mercY = (lat) => Math.log(Math.tan(Math.PI / 4 + lat / 2));
+
+/** Bilinear sample; returns NaN if any of the four neighbours is missing. */
+function bilinear(grid, n, fx, fy) {
+  const x0 = Math.min(Math.floor(fx), n - 2), y0 = Math.min(Math.floor(fy), n - 2);
+  const ax = fx - x0, ay = fy - y0;
+  const a = grid[y0 * n + x0], b = grid[y0 * n + x0 + 1];
+  const c = grid[(y0 + 1) * n + x0], d = grid[(y0 + 1) * n + x0 + 1];
+  if (!validHeight(a) || !validHeight(b) || !validHeight(c) || !validHeight(d)) return NaN;
+  return (a * (1 - ax) + b * ax) * (1 - ay) + (c * (1 - ax) + d * ax) * ay;
+}
+
+// ---------------------------------------------------------------- viewer
+await loadLidar();
+
+const terrainProvider = new Cesium.CustomHeightmapTerrainProvider({
+  width: GRID,
+  height: GRID,
+  tilingScheme: tiling,
+  callback: tileHeights,
+  credit: 'DMP 1.0, DMR 5.0 © ÚGKK SR (CC BY 4.0) · Terrain Tiles © Mapzen/AWS',
+});
+
+const viewer = new Cesium.Viewer('view', {
+  terrainProvider,
+  baseLayer: Cesium.ImageryLayer.fromProviderAsync(
+    Cesium.ArcGisMapServerImageryProvider.fromUrl(ORTHO_URL, {
+      enablePickFeatures: false,
+      maximumLevel: ORTHO_MAX_LEVEL,
+      tileDiscardPolicy: new Cesium.NeverTileDiscardPolicy(),   // skip the probe of a blank tile (no CORS on it)
+    }),
+    { minimumTerrainLevel: 7 },   // the cache has no CORS-enabled tiles for whole-continent zoom levels
+  ),
+  geocoder: false, baseLayerPicker: false, timeline: false, animation: false, homeButton: false,
+  sceneModePicker: false, navigationHelpButton: false, fullscreenButton: false,
+  infoBox: false, selectionIndicator: false,
+});
+viewer.scene.globe.baseColor = Cesium.Color.fromCssColorString('#2b3a2b');
+viewer.scene.globe.tileCacheSize = 400;
+viewer.scene.globe.depthTestAgainstTerrain = true;
+
+DemoFlight.startFlight(viewer, {
+  source: 'D · ZBGIS orthophoto on lidar DMP 1.0',
+  start: { lon: 19.603, lat: 49.083, height: 780, heading: 255, pitch: -15 },
+  ready: () => viewer.scene.globe.tilesLoaded,
+  groundHeight: (carto) => viewer.scene.globe.getHeight(carto),
+  status: () => `terrain requests ${dmrRunning + dmrQueue.length}${dmrFailed ? ` (${dmrFailed} failed)` : ''}`,
+});
+</script>
+</body>
+</html>
