@@ -951,15 +951,28 @@ let prop;
 }
 
 const RING_R = 14;
-const ringGeo = new THREE.TorusGeometry(RING_R, 1.1, 10, 48);
-const ringMeshes = [                             // the next ring and the two after it, fainter
-  new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: 0xffb428, fog: false })),
-  new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: 0xffd98a, fog: false, transparent: true, opacity: 0.5 })),
-  new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: 0xffd98a, fog: false, transparent: true, opacity: 0.25 })),
+const ringGeo = new THREE.TorusGeometry(RING_R, 2.0, 12, 56);
+const glowGeo = new THREE.TorusGeometry(RING_R, 4.5, 10, 56);
+const RING_LOOKS = [                             // the next ring bright, the two after it fainter
+  { color: 0xff7a00, opacity: 1, glow: 0.45 },
+  { color: 0xffb428, opacity: 0.7, glow: 0.2 },
+  { color: 0xffd27a, opacity: 0.45, glow: 0.1 },
 ];
-ringMeshes.forEach((m) => { m.visible = false; scene.add(m); });
-const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 0.9, 700, 6),
-  new THREE.MeshBasicMaterial({ color: 0xffd27a, fog: false, transparent: true, opacity: 0.22, depthWrite: false }));
+/* each ring: a solid tube in a soft additive halo, so it stands out against roofs, trees and the sky */
+const ringMeshes = RING_LOOKS.map((look) => {
+  const g = new THREE.Group();
+  g.add(new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({
+    color: look.color, fog: false, transparent: look.opacity < 1, opacity: look.opacity })));
+  g.add(new THREE.Mesh(glowGeo, new THREE.MeshBasicMaterial({
+    color: 0xffd060, fog: false, transparent: true, opacity: look.glow,
+    blending: THREE.AdditiveBlending, depthWrite: false })));
+  g.visible = false; scene.add(g);
+  return g;
+});
+const RING_MIN_PX = 0.06;                        // far rings grow so they never shrink below ~6 % of the screen height
+const beam = new THREE.Mesh(new THREE.CylinderGeometry(2.2, 2.2, 700, 8),
+  new THREE.MeshBasicMaterial({ color: 0xffb428, fog: false, transparent: true, opacity: 0.4,
+    blending: THREE.AdditiveBlending, depthWrite: false }));
 beam.visible = false; scene.add(beam);
 
 /* =====================================================================
@@ -1075,6 +1088,15 @@ function onAction(fromBoard) {
   startFlight(fromBoard, 'race');
 }
 
+/* rings pulse gently; far away they grow so they stay easy to spot (passing through is still checked at RING_R) */
+function scaleRings() {
+  const k = RING_MIN_PX * Math.tan(camera.fov * Math.PI / 360) / RING_R;
+  ringMeshes.forEach((m, i) => {
+    if (!m.visible) return;
+    const pulse = i === 0 ? 1 + Math.sin(clock * 6) * 0.06 : 1;
+    m.scale.setScalar(Math.max(pulse, camera.position.distanceTo(m.position) * k));
+  });
+}
 function placeRings() {
   for (let k = 0; k < 3; k++) {
     const r = course[ringIdx + k], m = ringMeshes[k];
@@ -1331,8 +1353,8 @@ function frame(now) {
     clock += dt;
     updateFlight(dt);
     if (racing()) updateRules(dt);
-    if (ringMeshes[0].visible) ringMeshes[0].scale.setScalar(1 + Math.sin(clock * 6) * 0.05);
     updateCamera(dt);
+    scaleRings();
     updateSunAndPhotos();
   }
   if (engGain) {
