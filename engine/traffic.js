@@ -147,7 +147,7 @@
       return out;
     }
     // free distance ahead of agent a (other cars and the player), Infinity when the road is clear
-    gapAhead(a, player) {
+    gapAhead(a, players) {
       let best = Infinity;
       const test = (x, z, len) => {
         const rx = x - a.x, rz = z - a.z, ahead = rx * a.fx + rz * a.fz;
@@ -156,12 +156,13 @@
         if (lat < 2.3) best = Math.min(best, ahead - (len + a.T.len) / 2);
       };
       if (a.ghost <= 0) for (const o of this.near(a.x, a.z, LOOK)) if (o !== a) test(o.x, o.z, o.T.len);
-      if (player) test(player.x, player.z, player.T.len);
+      for (const p of players) test(p.x, p.z, p.T.len);
       return best;
     }
 
     // ------------------------------------------------------------ per frame
-    update(dt, focus, player) {
+    // players: the player's car and, on foot, the person (cars keep their distance to both)
+    update(dt, focus, players) {
       if (!this.enabled) return;
       dt = Math.min(dt, 0.05);
       const fx = focus.x, fz = focus.z;
@@ -181,7 +182,7 @@
           const vTurn = 3.5 + (Math.min(target, this.cruise(a.N)) - 3.5) * Math.pow((dot + 1) / 2, 2);
           target = Math.min(target, Math.sqrt(vTurn * vTurn + 2 * 3 * Math.max(0, a.L.len - a.t)));
         } else target = Math.min(target, Math.sqrt(2 * 3 * Math.max(0, a.L.len - a.t - 2)));
-        const gap = this.gapAhead(a, player) - GAP * 0.5;
+        const gap = this.gapAhead(a, players) - GAP * 0.5;
         if (gap < Infinity) target = Math.min(target, Math.max(0, gap) * 0.8);
         if (a.bump > 0) { a.bump -= dt; target = 0; }
         a.v = a.v < target ? Math.min(target, a.v + ACC * dt) : Math.max(target, a.v - BRAKE * dt);

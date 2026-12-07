@@ -6,6 +6,27 @@ Postup a pozadie sú v [TUTORIAL_MESTO.md](TUTORIAL_MESTO.md).
 
 ---
 
+## [0.6.0] – 2026-12-07 · Vystupovanie z auta a chôdza
+
+### Pridané
+- **F** vystúpi z auta (dverami vodiča, vľavo) a pri aute (do 4,5 m) nastúpi späť. Za jazdy nad ~10 km/h hra
+  napíše „Najprv zastav“, ďaleko od auta povie, koľko metrov k nemu chýba.
+- `engine/walker.js`: low-poly postava s animáciou chôdze. W/S chôdza dopredu a dozadu, A/D otáčanie, Shift beh
+  (6 / 21 km/h). Nepreniká do budov, objektov parku, do zaparkovaného auta ani do áut z premávky; kráča po teréne
+  aj po mostoch.
+- Kamera pešo: bližšie a nižšie (4,2 m za postavou), C prepína blízko / ďaleko / zhora ako v aute.
+- Autá v premávke zastavia pred chodcom rovnako ako pred autom; HUD ukazuje rýchlosť chôdze.
+- P (skok k parku) najprv posadí postavu späť do auta.
+
+### Opravené
+- Odstavené auto (pri drone aj pešo) samo cúvalo: dostávalo brzdu, ktorá po zastavení funguje ako spiatočka.
+  Teraz stojí na mieste, nekotúľa sa ani z kopca.
+
+### Známe obmedzenia
+- Nastúpiť sa dá len do vlastného auta, nie do áut z premávky. Do domov sa nevchádza, schody a skoky nie sú.
+
+---
+
 ## [0.5.0] – 2026-12-07 · Premávka na cestách
 
 ### Pridané

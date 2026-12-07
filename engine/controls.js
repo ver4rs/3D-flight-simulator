@@ -32,6 +32,12 @@
     far: { dist: 16, height: 6.5, look: 1.6 },
     top: { dist: 0.1, height: 70, look: 0 }
   };
+  // on foot: a closer camera at head height (same three modes)
+  CE.WALK_CAM = {
+    chase: { dist: 4.2, height: 1.9, look: 1.5, ahead: 2 },
+    far: { dist: 9, height: 4, look: 1.5, ahead: 2 },
+    top: { dist: 0.1, height: 35, look: 0 }
+  };
   CE.CameraRig = class {
     constructor(camera, hf) {
       this.camera = camera; this.hf = hf; this.mode = 'chase'; this.order = ['chase', 'far', 'top'];
@@ -55,14 +61,14 @@
       const c = this.camera; c.position.set(d.x, d.y, d.z);
       c.lookAt(d.x + fx * Math.cos(d.pitch), d.y + Math.sin(d.pitch), d.z + fz * Math.cos(d.pitch));
     }
-    follow(dt, car) {
-      const M = MODES[this.mode], c = this.camera;
+    follow(dt, car, prof) {
+      const M = (prof || MODES)[this.mode], c = this.camera, ahead = this.mode === 'top' ? 0 : M.ahead || 4;
       this.yaw += CE.wrapAngle(car.th - this.yaw) * Math.min(1, dt * (this.mode === 'top' ? 3 : 4));
       const back = -1, want = new THREE.Vector3(car.x + Math.sin(this.yaw) * M.dist * back, car.y + M.height, car.z + Math.cos(this.yaw) * M.dist * back);
       want.y = Math.max(want.y, this.hf.sample(want.x, want.z) + 1.5);
       if (!this.init) { this.pos.copy(want); this.init = true; }
       this.pos.lerp(want, Math.min(1, dt * 6));
-      this.look.set(car.x + Math.sin(car.th) * (this.mode === 'top' ? 0 : 4), car.y + M.look, car.z + Math.cos(car.th) * (this.mode === 'top' ? 0 : 4));
+      this.look.set(car.x + Math.sin(car.th) * ahead, car.y + M.look, car.z + Math.cos(car.th) * ahead);
       c.position.copy(this.pos);
       if (this.mode === 'top') c.up.set(Math.sin(this.yaw), 0, Math.cos(this.yaw)); else c.up.set(0, 1, 0);
       c.lookAt(this.look);
